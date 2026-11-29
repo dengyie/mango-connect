@@ -1,8 +1,12 @@
 """Per-user traffic breakdown for the dashboard / usage API.
 
-Source: traffic-ingest.log and its rotated siblings (append-only JSON lines
-written by add_usage: {"user","node","up","down","at"}). The aggregate lives
-in users.json; this module answers "when" and "through which node" questions.
+Sources: (1) traffic-ingest.log and its rotated siblings (append-only JSON
+lines written by add_usage: {"user","node","up","down","at"}), and since
+2026-11-30 (2) usage-daily.json — the durable per-day sink add_usage folds
+every batch into, which covers windows beyond the log family's ~32h
+retention (log days always win; the store only backfills uncovered days).
+The billing aggregate lives in users.json; this module answers "when" and
+"through which node" questions.
 
 Parsing cost is bounded: the log family is the live file plus the timestamped
 rotations kept by rotate_log_if_large (8MB x 3), re-parsed at most once per
@@ -141,6 +145,32 @@ def _load_frames(paths: List[Path]) -> Dict[str, dict]:
     return frames
 
 
+def _load_daily_store(path: Path) -> Dict[str, Dict[str, List[int]]]:
+    """usage-daily.json ({day: {user: [up, down]}}) — durable per-day totals
+    written by users.add_usage. Missing/damaged file reads as empty; days
+    are only merged where the log family has no coverage, so a store that
+    overlaps recent log days can never double-count."""
+    daily_path = path.parent / 'usage-daily.json'
+    try:
+        raw = json.loads(daily_path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out: Dict[str, Dict[str, List[int]]] = {}
+    for day, users in raw.items():
+        if not isinstance(users, dict):
+            continue
+        bucket: Dict[str, List[int]] = {}
+        for name, pair in users.items():
+            if (isinstance(pair, list) and len(pair) == 2
+                    and all(isinstance(x, int) and x >= 0 for x in pair)):
+                bucket[str(name).strip().lower()] = [pair[0], pair[1]]
+        if bucket:
+            out[str(day)] = bucket
+    return out
+
+
 def usage_detail(path: Path, username: str, days: int = 14,
                  now: int | None = None) -> Dict[str, Any]:
     """Daily + per-node breakdown for one user over the last `days` days.
@@ -155,27 +185,43 @@ def usage_detail(path: Path, username: str, days: int = 14,
     day_keys = [_day(now - 86400 * i) for i in range(days - 1, -1, -1)]
     window = set(day_keys)
     fr = _load_frames(_log_family(path)).get(username.strip().lower())
+    # Durable backfill: usage-daily.json covers every day since the sink
+    # shipped, the log family only ~32h. Merge rule = prefer the log frame,
+    # fall back to the daily store only for days the log family cannot
+    # cover (older than its earliest day, or no frames at all) — overlap
+    # days present in both sources are never summed, so no double counting.
+    daily_store = _load_daily_store(path)
+    log_days = set(fr['daily']) if fr else set()
+    earliest_log_day = min(log_days) if log_days else None
     daily_out = []
     total_up = total_down = 0
+    user_key = username.strip().lower()
+    for k in day_keys:
+        if fr and k in fr['daily']:
+            up, down = fr['daily'][k]
+        else:
+            # store schema: {day: {user: [up, down]}}
+            pair = daily_store.get(k, {}).get(user_key)
+            covered = (not log_days
+                       or (earliest_log_day is not None and k < earliest_log_day))
+            if pair and covered:
+                up, down = pair
+            else:
+                up, down = 0, 0
+        daily_out.append({'date': k, 'up': up, 'down': down})
+        total_up += up
+        total_down += down
+    agg: Dict[str, List[int]] = defaultdict(lambda: [0, 0])
     if fr:
-        for k in day_keys:
-            up, down = fr['daily'].get(k, [0, 0])
-            daily_out.append({'date': k, 'up': up, 'down': down})
-            total_up += up
-            total_down += down
-        agg: Dict[str, List[int]] = defaultdict(lambda: [0, 0])
         for key, (up, down) in fr['by_node'].items():
             day, node = key.split('|', 1)
             if day not in window:
                 continue
             agg[node][0] += up
             agg[node][1] += down
-        by_node = sorted(
-            ({'node': n, 'up': v[0], 'down': v[1]} for n, v in agg.items()),
-            key=lambda r: -(r['up'] + r['down']))
-    else:
-        daily_out = [{'date': k, 'up': 0, 'down': 0} for k in day_keys]
-        by_node = []
+    by_node = sorted(
+        ({'node': n, 'up': v[0], 'down': v[1]} for n, v in agg.items()),
+        key=lambda r: -(r['up'] + r['down']))
     return {'daily': daily_out,
             'by_node': by_node[:20],
             'total': {'up': total_up, 'down': total_down},

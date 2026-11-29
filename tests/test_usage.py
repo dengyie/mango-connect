@@ -58,6 +58,91 @@ class UsageUnitTest(unittest.TestCase):
 
     # -- core aggregation ---------------------------------------------------
 
+    def test_add_usage_writes_daily_store(self):
+        """add_usage folds every reported batch into usage-daily.json —
+        the durable per-day sink that outlives the ~32h log family."""
+        import users
+        store_path = self.root / 'users.json'
+        day_file = self.root / 'usage-daily.json'
+        now = int(time.time())
+        users.add_usage(store_path,
+                        [{'user': 'alice', 'up': 10, 'down': 20},
+                         {'user': 'bob', 'up': 1, 'down': 2},
+                         {'user': 'ghost', 'up': 5, 'down': 5}],  # unknown
+                        'n1', now=now)
+        store = json.loads(day_file.read_text(encoding='utf-8'))
+        day = time.strftime('%Y-%m-%d', time.localtime(now))
+        self.assertEqual(store[day]['alice'], [10, 20])
+        self.assertEqual(store[day]['bob'], [1, 2])
+        # unknown 用户也入账 (与 ingest log 对齐)
+        self.assertEqual(store[day]['ghost'], [5, 5])
+        # 二次合并不覆盖
+        users.add_usage(store_path, [{'user': 'alice', 'up': 3, 'down': 4}],
+                        'n1', now=now + 5)
+        store = json.loads(day_file.read_text(encoding='utf-8'))
+        self.assertEqual(store[day]['alice'], [13, 24])
+
+    def test_add_usage_daily_store_prunes_old_days(self):
+        import users
+        users.DAILY_USAGE_KEEP_DAYS = 10  # 缩窗便于断言
+        self.addCleanup(setattr, users, 'DAILY_USAGE_KEEP_DAYS', 120)
+        day_file = self.root / 'usage-daily.json'
+        now = int(time.time())
+        stale = time.strftime('%Y-%m-%d', time.localtime(now - 60 * 86400))
+        day_file.write_text(json.dumps({stale: {'alice': [9, 9]}}), encoding='utf-8')
+        users.add_usage(self.root / 'users.json',
+                        [{'user': 'alice', 'up': 1, 'down': 1}], 'n1', now=now)
+        store = json.loads(day_file.read_text(encoding='utf-8'))
+        self.assertNotIn(stale, store)
+
+    def test_add_usage_daily_store_survives_damage(self):
+        """usage-daily.json 损坏不得拖垮 ingest 路径 (audit log 才是权威源)。"""
+        import users
+        day_file = self.root / 'usage-daily.json'
+        day_file.write_text('not json at all', encoding='utf-8')
+        res = users.add_usage(self.root / 'users.json',
+                              [{'user': 'alice', 'up': 7, 'down': 7}], 'n1',
+                              now=int(time.time()))
+        self.assertEqual(res['accepted'], 0)  # alice 不在 users.json → skip
+        store = json.loads(day_file.read_text(encoding='utf-8'))
+        self.assertEqual(list(store.values())[0]['alice'], [7, 7])
+
+    def test_usage_detail_backfills_old_days_from_daily_store(self):
+        """log family 只覆盖近 ~32h; 更早的日期从 daily store 回填,
+        重叠日以 log frame 为准不双计。"""
+        import usage_stats
+        now = int(time.time())
+        day3 = time.strftime('%Y-%m-%d', time.localtime(now - 3 * 86400))
+        day40 = time.strftime('%Y-%m-%d', time.localtime(now - 40 * 86400))
+        self._write([{'user': 'alice', 'node': 'aws-1', 'up': 10, 'down': 20,
+                      'at': now}])  # log 只覆盖今天
+        (self.root / 'usage-daily.json').write_text(json.dumps({
+            day3: {'alice': [5, 6]},
+            day40: {'alice': [7, 8]},
+            '9999-99-99': {'alice': [1, 1]},  # 病态日期跳过
+            'garbage': 'x',
+        }), encoding='utf-8')
+        d = usage_stats.usage_detail(self.log, 'alice', days=90, now=now)
+        rows = {r['date']: r for r in d['daily']}
+        self.assertEqual((rows[day3]['up'], rows[day3]['down']), (5, 6))
+        self.assertEqual((rows[day40]['up'], rows[day40]['down']), (7, 8))
+        self.assertEqual(rows[time.strftime('%Y-%m-%d', time.localtime(now))]['up'], 10)
+        self.assertEqual(d['total'], {'up': 22, 'down': 34})
+        # by_node 只来自 log family (daily store 无节点维度)
+        self.assertEqual([r['node'] for r in d['by_node']], ['aws-1'])
+
+    def test_usage_detail_no_double_count_when_store_overlaps_log(self):
+        import usage_stats
+        now = int(time.time())
+        today = time.strftime('%Y-%m-%d', time.localtime(now))
+        self._write([{'user': 'alice', 'node': 'aws-1', 'up': 10, 'down': 20,
+                      'at': now}])
+        (self.root / 'usage-daily.json').write_text(json.dumps({
+            today: {'alice': [10, 20]},  # 与 log 同一天 → 不叠加
+        }), encoding='utf-8')
+        d = usage_stats.usage_detail(self.log, 'alice', days=7, now=now)
+        self.assertEqual(d['total'], {'up': 10, 'down': 20})
+
     def test_daily_window_and_by_node_are_date_correct(self):
         import usage_stats
         now = int(time.time())

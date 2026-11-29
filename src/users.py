@@ -89,6 +89,19 @@ def ingest_file(env: Optional[Dict[str, str]] = None) -> Path:
     return base / 'traffic-ingest.log'
 
 
+def daily_usage_file(base: Path) -> Path:
+    """Durable per-day totals sibling of the stores in *base*:
+    {day: {username: [up, down]}}.
+
+    The ingest-log family only keeps LOG_KEEP rotations (~32h at current
+    volume), so dashboard windows beyond that (7/30/90d) read this store
+    instead (2026-11-30: previously those days zero-filled silently).
+    Derived from the store's parent dir (same dir as users.json /
+    traffic-ingest.log), never from env, so tests and alternate state dirs
+    stay consistent."""
+    return base.parent / 'usage-daily.json'
+
+
 def secret_file(env: Optional[Dict[str, str]] = None) -> Path:
     env = env or os.environ
     base = state_dir(env)
@@ -563,7 +576,69 @@ def add_usage(path: Path, updates: List[Any], node: str,
         if changed:
             save(path, records)
     _append_ingest_log(ingest_file(), lines)
+    if lines:
+        _record_daily_usage(path.parent / 'usage-daily.json', now, updates[:max_updates])
     return {'accepted': accepted, 'skipped': skipped}
+
+
+DAILY_USAGE_KEEP_DAYS = 120  # >= usage_stats._MAX_WINDOW_DAYS (90d)
+
+
+def _record_daily_usage(store_path: Path, now: int,
+                        updates: List[Any]) -> None:
+    """Fold one ingest batch into usage-daily.json ({day: {user: [up, down]}}).
+
+    Locked + atomic like every other store; best-effort — a damaged/lost
+    daily file must never fail the ingest path (the ingest log remains the
+    audit source). Unknown users are recorded too, matching the ingest log.
+    Prunes days older than DAILY_USAGE_KEEP_DAYS on every write so the file
+    stays a few KB for life."""
+    try:
+        per_user: Dict[str, List[int]] = {}
+        for u in updates:
+            if not isinstance(u, dict):
+                continue
+            name = str(u.get('user', '')).strip().lower()
+            if not name:
+                continue
+            try:
+                up = max(0, int(u.get('up', 0) or 0))
+                down = max(0, int(u.get('down', 0) or 0))
+            except (TypeError, ValueError):
+                continue
+            if not up and not down:
+                continue
+            bucket = per_user.setdefault(name, [0, 0])
+            bucket[0] += up
+            bucket[1] += down
+        if not per_user:
+            return
+        with locked(store_path):
+            try:
+                store = json.loads(store_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                store = {}
+            if not isinstance(store, dict):
+                store = {}
+            day = time.strftime('%Y-%m-%d', time.localtime(now))
+            day_bucket = store.setdefault(day, {})
+            for name, (up, down) in per_user.items():
+                cur = day_bucket.get(name)
+                cur = [int(cur[0]), int(cur[1])] if isinstance(cur, list) and len(cur) == 2 else [0, 0]
+                cur[0] += up
+                cur[1] += down
+                day_bucket[name] = cur
+            cutoff = time.strftime('%Y-%m-%d', time.gmtime(
+                now - DAILY_USAGE_KEEP_DAYS * 86400))
+            for old in [d for d in store if str(d) < cutoff]:
+                del store[old]
+            payload = json.dumps(store, ensure_ascii=False,
+                                 separators=(',', ':'))
+            tmp = store_path.with_name(store_path.name + '.tmp')
+            tmp.write_text(payload, encoding='utf-8')
+            os.replace(tmp, store_path)
+    except OSError:
+        pass
 
 
 def _append_ingest_log(log_path: Path, lines: List[str]) -> None:
