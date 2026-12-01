@@ -40,7 +40,7 @@ LOOP_GUARD_PREFIXES = _sh.LOOP_GUARD_PREFIXES
 
 DEFAULT_EXCLUDE_FILTER = r'(剩余流量|更新日期|官网|套餐|重置|到期|过期|公告|流量|时间|群|客服|traffic|expire|reset|website|notice)'
 
-# Public groups; never carry internal business groups (Claude/OpenAI/home/CPA).
+# Public groups; never carry owner-curated business groups (gpt/claude/muse/grok, home, CPA).
 PUBLIC_GROUPS: List[Dict[str, Any]] = [
     {'name': 'PROXY', 'type': 'select', 'proxies': ['AUTO', 'DIRECT']},
     {'name': 'AUTO', 'type': 'url-test', 'proxies': [], 'url': 'https://www.gstatic.com/generate_204', 'interval': 300, 'tolerance': 50},
@@ -744,7 +744,7 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
         if relay_added:
             # The relay pool is offered ONLY in the group the rules MATCH
             # into (normally PROXY). 2026-11-27: business groups (🎯Google /
-            # 🎯Claude / 🎯OpenAI / 🎯Meta ...) are owner-curated member lists
+            # gpt / claude / muse / grok ...) are owner-curated member lists
             # with in-group url-test/fallback; an out-of-group relay member
             # there lets a selector drift onto the relay instead of the
             # curated nodes. (Pool group itself is appended AFTER the
