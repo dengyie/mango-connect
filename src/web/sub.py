@@ -39,7 +39,7 @@ class SubRoutesMixin:
         token = self._token()
         rec = token_store.verify(token_store.token_file(), token)
         if rec is None:
-            self._srv.constant_delay()
+            self._ctx.constant_delay()
             return False
         self._rec = rec
         return True
@@ -78,9 +78,9 @@ class SubRoutesMixin:
         return '; '.join(parts)
 
     def _user_yaml_bytes(self, user: dict) -> bytes:
-        state = self._srv.STATE
+        state = self._ctx.state
         body_path, _ = state.resolve_user_render(
-            user, per_user_yaml=self._srv.PER_USER_YAML, require_global=False)
+            user, per_user_yaml=self._ctx.per_user_yaml, require_global=False)
         try:
             return body_path.read_bytes() if body_path.exists() else b''
         except OSError:
@@ -170,7 +170,7 @@ class SubRoutesMixin:
                                         current_generation=str(user.get('token_id') or '')):
                 user = None
         if user is None:
-            self._srv.constant_delay()
+            self._ctx.constant_delay()
             self._send(401, json.dumps({'error': 'expired or invalid export link; '
                                                 're-open the dashboard to get a fresh one'}).encode())
             return
@@ -179,7 +179,7 @@ class SubRoutesMixin:
             self._send(401, json.dumps({'error': reason}).encode())
             return
         fmt = (qs.get('fmt') or ['clash'])[0].lower()
-        host = self._srv.pages.public_host()
+        host = self._ctx.pages.public_host()
         managed = f'{host}{self.path}' if fmt == 'surge' else None
         raw_yaml = self._user_yaml_bytes(user)
         if not raw_yaml:
@@ -208,10 +208,10 @@ class SubRoutesMixin:
             self._send(401, json.dumps({'error': reason}).encode(),
                        headers={'WWW-Authenticate': 'Bearer'})
             return
-        state = self._srv.STATE
+        state = self._ctx.state
         try:
             body_path, stale = state.resolve_user_render(
-                user, per_user_yaml=self._srv.PER_USER_YAML, require_global=True)
+                user, per_user_yaml=self._ctx.per_user_yaml, require_global=True)
         except Exception as e:
             sys.stderr.write(f'mango-share ERROR render failed: {e}\n')
             self._send(500, b'{"error":"render failed"}')
@@ -219,7 +219,7 @@ class SubRoutesMixin:
         body = body_path.read_bytes()
         qs = parse_qs(urlsplit(self.path).query)
         fmt = (qs.get('fmt') or ['clash'])[0].lower()
-        host = self._srv.pages.public_host()
+        host = self._ctx.pages.public_host()
         managed = f'{host}{self.path}' if fmt == 'surge' else None
         body, eff_fmt = self._convert_body(fmt, body, managed_url=managed)
         ctype, title_suffix = self._FMT_META.get(eff_fmt, self._FMT_META['clash'])
@@ -273,7 +273,7 @@ class SubRoutesMixin:
         if not self._authorized():
             self._send(401, b'', headers={'WWW-Authenticate': 'Bearer'})
             return
-        state = self._srv.STATE
+        state = self._ctx.state
         try:
             meta = state.ensure_fresh()
         except Exception as e:

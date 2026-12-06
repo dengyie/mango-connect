@@ -23,6 +23,7 @@ import share_constants as const
 from share_state import ShareState
 from web import (
     AdminRoutesMixin,
+    AppContext,
     BaseShareHandler,
     MemberRoutesMixin,
     SubRoutesMixin,
@@ -166,6 +167,58 @@ class Handler(SubRoutesMixin, MemberRoutesMixin, AdminRoutesMixin, BaseShareHand
             self._internal_error()
 
 
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer bounded by an active-worker semaphore and explicit AppContext."""
+
+    allow_reuse_address = True
+    daemon_threads = False
+    request_queue_size = 64
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        RequestHandlerClass: Any,
+        *,
+        max_workers: int = 64,
+        app_ctx: Optional[AppContext] = None,
+        bind_and_activate: bool = True,
+    ) -> None:
+        self._max_workers = max(4, int(max_workers))
+        self._sem = threading.BoundedSemaphore(self._max_workers)
+        self.app_ctx = app_ctx
+        super().__init__(
+            server_address,
+            RequestHandlerClass,
+            bind_and_activate=bind_and_activate,
+        )
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._sem.acquire(blocking=False):
+            try:
+                request.sendall(
+                    b'HTTP/1.1 503 Service Unavailable\r\n'
+                    b'Content-Type: application/json\r\n'
+                    b'Content-Length: 23\r\n'
+                    b'Connection: close\r\n\r\n'
+                    b'{"error":"server busy"}'
+                )
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._sem.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._sem.release()
+
+
 def main() -> int:
     import argparse
 
@@ -183,8 +236,21 @@ def main() -> int:
     if os.environ.get('SHARE_NODE_POOL', '1') != '0':
         start_pool_worker()
     start_clients_worker()
-    srv = ThreadingHTTPServer((args.listen, args.port), Handler)
-    srv.daemon_threads = False
+    max_workers = max(4, int(os.environ.get('SHARE_MAX_WORKERS', '64')))
+    app_ctx = AppContext(
+        state=STATE,
+        clients=CLIENTS,
+        per_user_yaml=PER_USER_YAML,
+        started_at=_STARTED_AT,
+        pages=pages,
+        constant_delay=constant_delay,
+    )
+    srv = BoundedThreadingHTTPServer(
+        (args.listen, args.port),
+        Handler,
+        max_workers=max_workers,
+        app_ctx=app_ctx,
+    )
 
     stop_rfd, stop_wfd = os.pipe()
     os.set_blocking(stop_wfd, False)

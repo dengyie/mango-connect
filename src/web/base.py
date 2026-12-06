@@ -9,9 +9,10 @@ import re
 import sys
 import time
 import traceback
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 import render_public
@@ -51,6 +52,50 @@ def _csv_cell(value: Any) -> str:
     return text
 
 
+@dataclass(frozen=True)
+class AppContext:
+    """Explicit runtime dependencies injected into HTTP request handlers."""
+
+    state: Any
+    clients: Any
+    per_user_yaml: bool
+    started_at: float
+    pages: Any
+    constant_delay: Callable[[], None]
+
+
+class _ModuleAppContext:
+    """Compatibility view reading live attributes off `server` when tests run
+    bare ThreadingHTTPServer(..., server.Handler) without `app_ctx`."""
+
+    def __init__(self, mod: Any) -> None:
+        self._mod = mod
+
+    @property
+    def state(self) -> Any:
+        return self._mod.STATE
+
+    @property
+    def clients(self) -> Any:
+        return self._mod.CLIENTS
+
+    @property
+    def per_user_yaml(self) -> bool:
+        return bool(self._mod.PER_USER_YAML)
+
+    @property
+    def started_at(self) -> float:
+        return float(self._mod._STARTED_AT)
+
+    @property
+    def pages(self) -> Any:
+        return self._mod.pages
+
+    @property
+    def constant_delay(self) -> Callable[[], None]:
+        return self._mod.constant_delay
+
+
 class BaseShareHandler(BaseHTTPRequestHandler):
     server_version = 'mango-share/1'
     protocol_version = 'HTTP/1.1'
@@ -68,6 +113,15 @@ class BaseShareHandler(BaseHTTPRequestHandler):
         always take effect."""
         mod = sys.modules.get('server')
         return mod if mod is not None else sys.modules[type(self).__module__]
+
+    @property
+    def _ctx(self) -> Any:
+        """Return attached server.app_ctx when present, else module proxy."""
+        srv = getattr(self, 'server', None)
+        app_ctx = getattr(srv, 'app_ctx', None)
+        if app_ctx is not None:
+            return app_ctx
+        return _ModuleAppContext(self._srv)
 
     def log_request(self, code: int | str = '-', size: int | str = '-') -> None:  # noqa: N802
         # Default log_request logs the request line, which carries the full
@@ -133,8 +187,8 @@ class BaseShareHandler(BaseHTTPRequestHandler):
     def _serve_health(self) -> None:
         """Unauthenticated liveness probe for supervisor/CF checks: public
         metadata only (node count is already on the homepage), no state."""
-        state = self._srv.STATE
-        clients_cache = self._srv.CLIENTS
+        state = self._ctx.state
+        clients_cache = self._ctx.clients
         meta = state.read_meta()
         count = int(meta.get('node_count') or 0)
         c_data = clients_cache.get()
@@ -142,7 +196,7 @@ class BaseShareHandler(BaseHTTPRequestHandler):
             'ok': True,
             'service': 'mango-share',
             'node_count': count,
-            'uptime_s': int(time.time() - self._srv._STARTED_AT),
+            'uptime_s': int(time.time() - self._ctx.started_at),
             'render_rev': const.RENDER_REV,
             'share_scope': render_public.share_scope(),
             'aligned_with_gateway': meta.get('aligned'),
@@ -153,7 +207,7 @@ class BaseShareHandler(BaseHTTPRequestHandler):
                 'generated': int(c_data['generated']),
                 'error': clients_cache.last_error,
             },
-            'per_user_yaml': bool(self._srv.PER_USER_YAML),
+            'per_user_yaml': bool(self._ctx.per_user_yaml),
         }
         self._send(200, json.dumps(payload).encode(),
                    headers={'Cache-Control': 'no-store'})

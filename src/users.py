@@ -64,6 +64,20 @@ from auth import (  # noqa: F401 - re-exported for callers/tests
 from share_constants import state_dir
 from state_backup import rotate_log_if_large, snapshot
 import store_io
+import traffic_ingest
+from traffic_ingest import (  # noqa: F401 - re-exported for callers/tests
+    DAILY_USAGE_KEEP_DAYS,
+    MAX_BYTE_COUNT,
+    TRAFFIC_BATCH_BUDGET,
+    TRAFFIC_BATCH_TTL,
+    _append_ingest_log,
+    _batch_key,
+    _byte_count,
+    _load_batches,
+    _record_daily_usage,
+    _save_batches,
+    batches_file,
+)
 
 USER_MODE = 0o640
 USERNAME_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{2,31}$')
@@ -396,190 +410,28 @@ def set_status(path: Path, uid: str, status: str) -> Dict[str, Any]:
 
 # ---------------------------------------------------------------- ingest
 
-MAX_BYTE_COUNT = 10 ** 13          # 10 TB per single (user, direction) line
-TRAFFIC_BATCH_TTL = 48 * 3600     # dedupe ids expire after two days
-TRAFFIC_BATCH_BUDGET = 4 * 1024 * 1024  # bounded by serialized size (~130k ids)
-DAILY_USAGE_KEEP_DAYS = 120       # >= usage_stats._MAX_WINDOW_DAYS (90d)
-
-
-def _batch_key(batch_id: str) -> str:
-    return hashlib.sha256(str(batch_id).encode('utf-8')).hexdigest()[:32]
-
-
-def batches_file(path: Path) -> Path:
-    raw = os.environ.get('SHARE_TRAFFIC_BATCH_FILE')
-    return Path(raw) if raw else path.parent / 'traffic-batches.json'
-
-
-def _load_batches(path: Path) -> Dict[str, int]:
-    try:
-        data = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    raw = data.get('batches') if isinstance(data, dict) else None
-    if not isinstance(raw, dict):
-        return {}
-    out: Dict[str, int] = {}
-    for key, value in raw.items():
-        try:
-            out[str(key)] = int(value)
-        except (TypeError, ValueError):
-            continue
-    return out
-
-
-def _save_batches(path: Path, batches: Dict[str, int], now: int) -> None:
-    """Persist the dedupe set atomically within TRAFFIC_BATCH_BUDGET."""
-    cutoff = now - TRAFFIC_BATCH_TTL
-    kept = {k: v for k, v in batches.items() if v >= cutoff}
-    payload = json.dumps({'batches': kept}, separators=(',', ':')).encode('utf-8')
-    if len(payload) > TRAFFIC_BATCH_BUDGET:
-        newest_first = sorted(kept.items(), key=lambda kv: kv[1], reverse=True)
-        keep_n = len(newest_first)
-        while keep_n > 0:
-            candidate = dict(newest_first[:keep_n])
-            payload = json.dumps({'batches': candidate},
-                                 separators=(',', ':')).encode('utf-8')
-            if len(payload) <= TRAFFIC_BATCH_BUDGET:
-                kept = candidate
-                break
-            keep_n -= max(1, keep_n // 10)
-        else:
-            payload = b'{"batches":{}}'
-    store_io.atomic_write_bytes(
-        path, payload, mode=SECRET_MODE, preserve_owner=False,
-        fsync=True, prefix=path.name + '-')
-
-
-def _byte_count(entry: Dict[str, Any], key: str) -> Optional[int]:
-    if key not in entry:
-        return 0
-    value = entry[key]
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    if value < 0 or value > MAX_BYTE_COUNT:
-        return None
-    return value
-
 
 def add_usage(path: Path, updates: List[Any], node: str,
               now: Optional[int] = None, max_updates: int = 1000,
               batch_id: Optional[str] = None) -> Dict[str, Any]:
     """Accumulate per-user byte deltas reported by node agents / relay-meter."""
-    if not isinstance(updates, list):
-        raise ValueError('updates must be a list')
-    now = int(now or time.time())
-    accepted, skipped = 0, []
-    lines: List[str] = []
-    valid_updates: List[Dict[str, Any]] = []
-    duplicate = False
-    if batch_id:
-        batch_id = str(batch_id)
-        if len(updates) > max_updates:
-            raise ValueError(f'updates exceeds {max_updates} for a batch_id; shard it')
-    with locked(path):
-        records = load(path)
-        bpath = batches_file(path) if batch_id else None
-        batches = _load_batches(bpath) if bpath is not None else {}
-        bkey = _batch_key(batch_id) if batch_id else None
-        if batch_id and (bkey in batches or batch_id in batches):
-            duplicate = True
-        if not duplicate:
-            by_name = {str(r.get('username', '')).lower(): r for r in records}
-            changed = False
-            for u in updates[:max_updates]:
-                if not isinstance(u, dict):
-                    continue
-                name = str(u.get('user', '')).strip().lower()
-                up = _byte_count(u, 'up')
-                down = _byte_count(u, 'down')
-                if up is None or down is None:
-                    skipped.append({'user': name, 'reason': 'invalid'})
-                    continue
-                valid_updates.append({'user': name, 'up': up, 'down': down})
-                lines.append(json.dumps({'user': name, 'node': node, 'up': up,
-                                         'down': down, 'at': now}, ensure_ascii=False))
-                rec = by_name.get(name)
-                if rec is None:
-                    skipped.append({'user': name, 'reason': 'unknown'})
-                    continue
-                monthly_reset(rec, now)
-                rec['used_bytes'] = int(rec.get('used_bytes', 0) or 0) + up + down
-                accepted += 1
-                changed = True
-            if bpath is not None:
-                batches[bkey] = now
-                # Crash safety: persist batch id BEFORE user counters.
-                _save_batches(bpath, batches, now)
-            if changed:
-                _SNAPSHOT_GUARD.skip = True
-                try:
-                    save(path, records)
-                finally:
-                    _SNAPSHOT_GUARD.skip = False
-    if duplicate:
-        return {'accepted': 0, 'skipped': [], 'duplicate': True}
-    _append_ingest_log(path.parent / 'traffic-ingest.log', lines)
-    if valid_updates:
-        _record_daily_usage(path.parent / 'usage-daily.json', now, valid_updates)
-    return {'accepted': accepted, 'skipped': skipped}
-
-
-def _record_daily_usage(store_path: Path, now: int,
-                        updates: List[Any]) -> None:
-    """Fold one ingest batch into usage-daily.json ({day: {user: [up, down]}})."""
-    try:
-        per_user: Dict[str, List[int]] = {}
-        for u in updates:
-            if not isinstance(u, dict):
-                continue
-            name = str(u.get('user', '')).strip().lower()
-            if not name:
-                continue
-            try:
-                up = max(0, int(u.get('up', 0) or 0))
-                down = max(0, int(u.get('down', 0) or 0))
-            except (TypeError, ValueError):
-                continue
-            if not up and not down:
-                continue
-            bucket = per_user.setdefault(name, [0, 0])
-            bucket[0] += up
-            bucket[1] += down
-        if not per_user:
-            return
-        with locked(store_path):
-            try:
-                store = json.loads(store_path.read_text(encoding='utf-8'))
-            except (OSError, ValueError):
-                store = {}
-            if not isinstance(store, dict):
-                store = {}
-            day = time.strftime('%Y-%m-%d', time.localtime(now))
-            day_bucket = store.setdefault(day, {})
-            for name, (up, down) in per_user.items():
-                cur = day_bucket.get(name)
-                cur = [int(cur[0]), int(cur[1])] if isinstance(cur, list) and len(cur) == 2 else [0, 0]
-                cur[0] += up
-                cur[1] += down
-                day_bucket[name] = cur
-            cutoff = time.strftime('%Y-%m-%d', time.localtime(
-                now - DAILY_USAGE_KEEP_DAYS * 86400))
-            for old in [d for d in store if str(d) < cutoff]:
-                del store[old]
-            payload = json.dumps(store, ensure_ascii=False, separators=(',', ':'))
-            store_io.atomic_write_text(
-                store_path, payload, mode=USER_MODE, preserve_owner=True,
-                fsync=False, prefix='usage-daily-')
-    except OSError:
-        pass
-
-
-def _append_ingest_log(log_path: Path, lines: List[str]) -> None:
-    try:
-        store_io.append_jsonl_locked(log_path, lines, rotate_fn=rotate_log_if_large)
-    except OSError as e:
-        sys.stderr.write(f'mango-share WARN ingest log append failed: {e!r}\n')
+    return traffic_ingest.add_usage(
+        path,
+        updates,
+        node,
+        now=now,
+        max_updates=max_updates,
+        batch_id=batch_id,
+        keep_days=DAILY_USAGE_KEEP_DAYS,
+        batch_ttl=TRAFFIC_BATCH_TTL,
+        batch_budget=TRAFFIC_BATCH_BUDGET,
+        load_fn=load,
+        save_fn=save,
+        locked_fn=locked,
+        monthly_reset_fn=monthly_reset,
+        snapshot_guard=_SNAPSHOT_GUARD,
+        user_mode=USER_MODE,
+    )
 
 
 # ---------------------------------------------------------------- formatting

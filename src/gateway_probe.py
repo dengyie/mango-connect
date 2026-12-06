@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import node_pool
 import render_public
@@ -180,15 +180,49 @@ def probe_node(name: str) -> tuple:
     return outcome, delay
 
 
+def filter_pool_candidates(
+    source: Path,
+    export_list: list,
+    managed: Optional[set],
+) -> List[str]:
+    """Keep pool membership accurate without bloating on unmanaged internal ghosts.
+
+    When the gateway is reachable (`managed is not None`), drop nodes that are
+    both unloaded by mihomo AND clearly internal-only (owner-only prefixes or
+    private-server/mesh relay chains when SUBSCRIBER_RELAY is enabled).
+    """
+    names = [str(n['name']) for n in export_list if isinstance(n, dict) and n.get('name')]
+    if managed is None:
+        return names
+    prefixes = tuple(p for p in render_public.OWNER_ONLY_PREFIXES if p)
+    unreachable: set[str] = set()
+    if render_public.SUBSCRIBER_RELAY:
+        try:
+            doc = const.yaml_load(source.read_text(encoding='utf-8')) or {}
+            unreachable = render_public._unreachable_for_subscribers(doc.get('proxies') or [])
+        except Exception:
+            pass
+    kept: List[str] = []
+    for name in names:
+        if name not in managed and (
+            (prefixes and name.startswith(prefixes))
+            or name in unreachable
+        ):
+            continue
+        kept.append(name)
+    return kept
+
+
 def pool_tick(state: Any, now: Optional[float] = None, *,
               managed_cache: Optional[Dict[str, Any]] = None) -> list:
     """One worker pass: sync membership with the export, probe due nodes,
     re-render when the dead set moved. Returns the status changes."""
     pool = state.pool
-    names = [n['name'] for n in export_nodes(state.paths['source'])]
-    if not names:
+    export_list = export_nodes(state.paths['source'])
+    if not export_list:
         return []
     managed = gateway_managed(now, cache=managed_cache)
+    names = filter_pool_candidates(state.paths['source'], export_list, managed)
     pool.sync(names, managed, now)
     if managed is None:
         pool.last_error = 'gateway unreachable'

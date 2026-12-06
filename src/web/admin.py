@@ -67,7 +67,7 @@ class AdminRoutesMixin:
                 tokens_by_id[tid] = dict(t, last_used=int(last_map.get(tid) or t.get('last_used') or 0))
         except Exception:
             pass
-        html_body = self._srv.pages.admin_page(
+        html_body = self._ctx.pages.admin_page(
             records, tokens_by_id, tok, msg=msg, err=err,
             q=q, expiring=expiring, near_quota=near_quota)
         self._send_authed_html(html_body, user, setc)
@@ -111,7 +111,7 @@ class AdminRoutesMixin:
                        headers=[('Content-Disposition', 'attachment; filename=audit.csv'),
                                 ('Cache-Control', 'no-store')])
             return
-        html_body = self._srv.pages.audit_page(entries[:500], q, logout_csrf=tok)
+        html_body = self._ctx.pages.audit_page(entries[:500], q, logout_csrf=tok)
         self._send_authed_html(html_body, user, setc)
 
     def _post_admin_create(self, form: dict) -> None:
@@ -170,8 +170,8 @@ class AdminRoutesMixin:
                 raise
         self._audit(admin['username'], 'user.create', target=username,
                     quota_gb=quota_gb, expire_days=expire_days, reset_day=reset_day)
-        url = f'{self._srv.pages.public_host()}/sub/{plaintext}'
-        body = self._srv.pages.reveal_page(
+        url = f'{self._ctx.pages.public_host()}/sub/{plaintext}'
+        body = self._ctx.pages.reveal_page(
             url, back='/admin', title_note=f'新用户 {username}',
             role='admin', logout_csrf=self._field(form, 'csrf')).encode('utf-8')
         self._send(200, body, ctype='text/html; charset=utf-8',
@@ -221,8 +221,8 @@ class AdminRoutesMixin:
                 self._redirect('/admin?msg=' + quote(f'[{target["username"]}] 密码已重置，该用户登录已全部失效'))
             elif action == 'regen-token':
                 plaintext = self._rotate_user_token(target, actor=admin['username'])
-                url = f'{self._srv.pages.public_host()}/sub/{plaintext}'
-                body = self._srv.pages.reveal_page(
+                url = f'{self._ctx.pages.public_host()}/sub/{plaintext}'
+                body = self._ctx.pages.reveal_page(
                     url, back='/admin', title_note=f'用户 {target["username"]} 的新订阅',
                     role='admin', logout_csrf=self._field(form, 'csrf')).encode('utf-8')
                 self._send(200, body, ctype='text/html; charset=utf-8',
@@ -255,7 +255,7 @@ class AdminRoutesMixin:
         bearer = (self.headers.get('Authorization') or '').removeprefix('Bearer ').strip()
         rec = token_store.verify(token_store.nodes_file(), bearer) if bearer else None
         if rec is None:
-            self._srv.constant_delay()
+            self._ctx.constant_delay()
             self._send(401, json.dumps({'error': 'invalid node token'}).encode())
             return
         ctype = (self.headers.get('Content-Type') or '').lower()

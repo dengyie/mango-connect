@@ -16,7 +16,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ingress as _ingress
@@ -32,6 +32,7 @@ from render_rules import (  # noqa: F401 - re-exported for callers/tests
     PUBLIC_GROUPS,
     PUBLIC_RULES,
     REGION_FLAGS,
+    RenderConfig,
     SUBSCRIBER_RELAY_CRED_KEY,
     SUBSCRIBER_RELAY_GROUP,
     SUBSCRIBER_RELAY_MESH_GROUP,
@@ -41,6 +42,7 @@ from render_rules import (  # noqa: F401 - re-exported for callers/tests
     _server_direct_rule,
     _unreachable_for_subscribers,
     apply_subscriber_relay,
+    build_clash_document,
     node_regions,
     plan_drop,
     prune_groups,
@@ -61,6 +63,17 @@ SUBSCRIBER_RELAY = os.environ.get('SHARE_SUBSCRIBER_RELAY', '') == '1'
 OWNER_ONLY_PREFIXES = tuple(
     x.strip() for x in os.environ.get(
         'SHARE_OWNER_ONLY_PREFIXES', '[hutao],[pokemon]').split(',') if x.strip())
+
+
+def current_config(env: Optional[Dict[str, str]] = None,
+                   *, scope: Optional[str] = None) -> RenderConfig:
+    """Build an explicit RenderConfig, honoring module overrides and env."""
+    return RenderConfig.from_env(
+        env,
+        scope=scope,
+        subscriber_relay=SUBSCRIBER_RELAY,
+        owner_only_prefixes=OWNER_ONLY_PREFIXES,
+    )
 
 
 def owner_only_names(proxies: List[Any], prefixes: tuple = None) -> List[str]:
@@ -119,11 +132,21 @@ def _write_meta(meta_path: Optional[Path], meta: Dict[str, Any]) -> None:
     )
 
 
+def _publish_output(out_path: Path, meta_path: Optional[Path],
+                    body_bytes: bytes, meta: Dict[str, Any]) -> None:
+    store_io.atomic_write_bytes(
+        out_path, body_bytes, mode=0o640, preserve_owner=False,
+        fsync=False, prefix='mango-share-')
+    _write_meta(meta_path, meta)
+
+
 def render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
            out_path: Path, meta_path: Path,
-           pool_dead_path: Optional[Path] = None) -> Dict[str, Any]:
+           pool_dead_path: Optional[Path] = None,
+           *, config: Optional[RenderConfig] = None) -> Dict[str, Any]:
+    cfg = config or current_config()
     return _render(source_path, share_nodes_path, exclude_path, out_path, meta_path,
-                   pool_dead_path=pool_dead_path, scope=share_scope())
+                   pool_dead_path=pool_dead_path, scope=cfg.scope, config=cfg)
 
 
 def render_user(source_path: Path, share_nodes_path: Path, exclude_path: Path,
@@ -131,9 +154,11 @@ def render_user(source_path: Path, share_nodes_path: Path, exclude_path: Path,
                 user: Dict[str, Any], cred_map: List[Dict[str, Any]],
                 other_secrets: List[str],
                 pool_dead_path: Optional[Path] = None,
-                ingress_entries: Optional[List[Dict[str, Any]]] = None
+                ingress_entries: Optional[List[Dict[str, Any]]] = None,
+                config: Optional[RenderConfig] = None,
                 ) -> Dict[str, Any]:
     """Per-user render: substitute user credentials and enforce per-user leak gate."""
+    cfg = config or current_config()
     return _render(source_path, share_nodes_path, exclude_path, out_path,
                    meta_path,
                    user_credentials=user.get('credentials') or {},
@@ -143,18 +168,21 @@ def render_user(source_path: Path, share_nodes_path: Path, exclude_path: Path,
                    user_name=str(user.get('username') or ''),
                    user_id=str(user.get('id') or ''),
                    include_owner_only=(user.get('role') == 'admin'),
-                   scope=share_scope(),
-                   ingress_entries=ingress_entries)
+                   scope=cfg.scope,
+                   ingress_entries=ingress_entries,
+                   config=cfg)
 
 
 def _render_full_mirror(source_path: Path, out_path: Path,
                         meta_path: Optional[Path],
                         exclude: Optional[List[str]] = None,
                         pool_dead: Optional[List[str]] = None,
-                        include_owner_only: bool = False) -> Dict[str, Any]:
+                        include_owner_only: bool = False,
+                        *, config: Optional[RenderConfig] = None) -> Dict[str, Any]:
     """Full scope = mirror of the gateway's own client export."""
     import yaml as _yaml
 
+    cfg = config or current_config(scope='full')
     source_bytes = source_path.read_bytes()
     source_sha = hashlib.sha256(source_bytes).hexdigest()
     doc = None
@@ -169,18 +197,19 @@ def _render_full_mirror(source_path: Path, out_path: Path,
     out_bytes = source_bytes
     source_count = node_count
     exclude = list(exclude or [])
-    if not include_owner_only and OWNER_ONLY_PREFIXES:
+    if not include_owner_only and cfg.owner_only_prefixes:
         if not isinstance(doc, dict):
             raise ValueError(f'{source_path}: unparseable; refusing a verbatim '
                              'mirror that may carry owner-only nodes')
-        exclude += owner_only_names(doc.get('proxies') or [])
+        exclude += _rules.owner_only_names(doc.get('proxies') or [], cfg.owner_only_prefixes)
     if isinstance(doc, dict) and (exclude or pool_dead):
         proxies = doc.get('proxies') or []
         drop, pool_dropped, floor_hit = plan_drop(
             proxies, doc.get('rules') or [], exclude, pool_dead or [])
-        assert_no_owner_only(
+        _rules.assert_no_owner_only(
             [p for p in proxies if isinstance(p, dict) and p.get('name') not in drop],
-            include_owner_only)
+            include_owner_only,
+            cfg.owner_only_prefixes)
         if drop:
             pruned = dict(doc)
             pruned['proxies'] = [p for p in proxies
@@ -190,9 +219,6 @@ def _render_full_mirror(source_path: Path, out_path: Path,
                                         default_flow_style=False).encode('utf-8')
             node_count = len(pruned['proxies'])
     sha = hashlib.sha256(out_bytes).hexdigest()
-    store_io.atomic_write_bytes(
-        out_path, out_bytes, mode=0o640, preserve_owner=False,
-        fsync=False, prefix='mango-share-')
     aligned = None
     try:
         gm = json.loads((source_path.parent / 'mango-clash.meta.json').read_text(encoding='utf-8'))
@@ -200,7 +226,7 @@ def _render_full_mirror(source_path: Path, out_path: Path,
     except Exception:
         pass
     meta = {
-        'render_rev': RENDER_REV,
+        'render_rev': cfg.render_rev,
         'scope': 'full',
         'sha256': sha,
         'node_count': node_count,
@@ -212,8 +238,143 @@ def _render_full_mirror(source_path: Path, out_path: Path,
         'whitelist_count': None,
         'generated_at': __json_ts__(),
     }
-    _write_meta(meta_path, meta)
+    _publish_output(out_path, meta_path, out_bytes, meta)
     return meta
+
+
+def _select_and_prune_stage(
+    doc: Dict[str, Any],
+    proxies: List[Any],
+    whitelist: List[str],
+    exclude: List[str],
+    pool_dead: List[str],
+    *,
+    scope: str,
+    include_owner_only: bool,
+    prefixes: Tuple[str, ...],
+) -> Tuple[List[Dict[str, Any]], Optional[List[Any]], Optional[List[Any]]]:
+    eff_exclude = list(exclude)
+    if not include_owner_only and prefixes:
+        eff_exclude.extend(_rules.owner_only_names(proxies, prefixes))
+    if scope == 'full':
+        public_rules: Optional[List[Any]] = list(doc.get('rules') or [])
+        drop, _, _ = plan_drop(proxies, public_rules, eff_exclude, pool_dead)
+        picked = select_nodes_full(proxies, sorted(drop))
+        kept_names = {p['name'] for p in picked}
+        source_names = {str(p['name']) for p in proxies if isinstance(p, dict) and p.get('name')}
+        public_groups: Optional[List[Any]] = prune_groups(
+            doc.get('proxy-groups') or [], drop | (source_names - kept_names))
+    else:
+        picked = select_nodes(proxies, whitelist, eff_exclude + pool_dead)
+        public_groups, public_rules = None, None
+    _rules.assert_no_owner_only(picked, include_owner_only, prefixes)
+    if not [p['name'] for p in picked]:
+        raise ValueError('render produced zero nodes; refusing to publish an empty subscription')
+    return picked, public_groups, public_rules
+
+
+def _apply_user_overlays_stage(
+    picked: List[Dict[str, Any]],
+    public_groups: Optional[List[Any]],
+    public_rules: Optional[List[Any]],
+    *,
+    user_credentials: Optional[Dict[str, Any]],
+    cred_map: List[Dict[str, Any]],
+    user_name: str,
+    user_id: str,
+    ingress_entries: Optional[List[Dict[str, Any]]],
+    config: RenderConfig,
+) -> Tuple[List[Dict[str, Any]], Optional[List[Any]], Optional[List[Any]], int, bool, Optional[Dict[str, Any]]]:
+    if user_credentials is not None:
+        _rules.substitute_credentials(picked, user_credentials, cred_map)
+
+    final_groups = public_groups
+    final_rules = public_rules
+    relay_dropped = 0
+    relay_added = False
+    if config.subscriber_relay and user_credentials is not None:
+        relay_cred = (user_credentials.get(SUBSCRIBER_RELAY_CRED_KEY) or {}).get('uuid')
+        if relay_cred:
+            picked.append(relay_node_for(user_name, str(relay_cred), config=config))
+            picked.append(relay_mesh_node_for(user_name, str(relay_cred), config=config))
+            relay_added = True
+        pre_relay_names = {p['name'] for p in picked}
+        relay_dropped = apply_subscriber_relay(picked, relay=relay_added)
+        if not [p['name'] for p in picked]:
+            raise ValueError('render produced zero nodes; refusing to publish an empty subscription')
+        if relay_dropped:
+            dropped_by_relay = pre_relay_names - {p['name'] for p in picked}
+            final_groups = prune_subscriber_groups(
+                public_groups or [], dropped_by_relay, final_rules or [])
+
+    ingress_group: Optional[Dict[str, Any]] = None
+    if user_credentials is not None and ingress_entries:
+        ingress_proxies = _ingress.build_proxies(ingress_entries, {'id': user_id})
+        existing = {p.get('name') for p in picked if isinstance(p, dict)}
+        ingress_proxies = {n: p for n, p in ingress_proxies.items() if n not in existing}
+        picked.extend(ingress_proxies.values())
+        ingress_group = _ingress.build_group(list(ingress_proxies.keys()))
+
+    return picked, final_groups, final_rules, relay_dropped, relay_added, ingress_group
+
+
+def _assemble_groups_and_rules_stage(
+    picked: List[Dict[str, Any]],
+    final_groups: Optional[List[Any]],
+    final_rules: Optional[List[Any]],
+    *,
+    scope: str,
+    relay_added: bool,
+    ingress_group: Optional[Dict[str, Any]],
+    has_user_creds: bool,
+) -> Tuple[Optional[List[Any]], Optional[List[Any]]]:
+    names = [p['name'] for p in picked]
+    if scope != 'full':
+        relay_hops = {SUBSCRIBER_RELAY_GROUP, SUBSCRIBER_RELAY_MESH_NAME}
+        auto = dict(PUBLIC_GROUPS[1])
+        auto['proxies'] = [n for n in names if n not in relay_hops]
+        proxy_grp = dict(PUBLIC_GROUPS[0])
+        proxy_grp['proxies'] = ['AUTO', 'DIRECT']
+        final_groups = [proxy_grp, auto]
+        final_rules = list(PUBLIC_RULES)
+
+    def _wire_group(grp: Dict[str, Any]) -> None:
+        nonlocal final_groups
+        gname = grp['name']
+        if not any(isinstance(g, dict) and g.get('name') == gname for g in (final_groups or [])):
+            final_groups = (final_groups or []) + [grp]
+        target = _match_target(final_rules or [])
+        for g in final_groups or []:
+            if (isinstance(g, dict) and isinstance(g.get('proxies'), list)
+                    and g.get('name') == target and gname not in g['proxies']):
+                g['proxies'].append(gname)
+
+    if relay_added:
+        _wire_group(relay_pool_group_for())
+    if ingress_group is not None:
+        _wire_group(ingress_group)
+    if has_user_creds:
+        final_rules = with_server_direct_rules(final_rules or [], picked)
+    return final_groups, final_rules
+
+
+def _serialize_and_gate_stage(
+    picked: List[Dict[str, Any]],
+    final_groups: Optional[List[Any]],
+    final_rules: Optional[List[Any]],
+    *,
+    other_secrets: Optional[List[str]],
+) -> str:
+    import yaml
+
+    public = build_clash_document(picked, final_groups, final_rules)
+    body = yaml.safe_dump(public, allow_unicode=True, sort_keys=False, default_flow_style=False)
+    if other_secrets:
+        leaked = [s for s in other_secrets if len(s) >= 8 and s in body]
+        if leaked:
+            raise ValueError(
+                'per-user leak gate: output contains other users\' credentials')
+    return body
 
 
 def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
@@ -226,16 +387,17 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
             user_id: str = '',
             include_owner_only: bool = False,
             scope: str = 'whitelist',
-            ingress_entries: Optional[List[Dict[str, Any]]] = None
+            ingress_entries: Optional[List[Dict[str, Any]]] = None,
+            config: Optional[RenderConfig] = None,
             ) -> Dict[str, Any]:
-    import yaml
-
+    cfg = config or current_config(scope=scope)
     exclude = load_json_list(exclude_path)
     pool_dead = load_json_list(pool_dead_path) if pool_dead_path else []
-    if scope == 'full' and user_credentials is None:
+    if cfg.scope == 'full' and user_credentials is None:
         return _render_full_mirror(source_path, out_path, meta_path,
                                    exclude=exclude, pool_dead=pool_dead,
-                                   include_owner_only=include_owner_only)
+                                   include_owner_only=include_owner_only,
+                                   config=cfg)
 
     source_bytes = source_path.read_bytes()
     doc = _sh.yaml_load(source_bytes)
@@ -243,140 +405,45 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
         raise ValueError(f'{source_path}: not a mapping')
     proxies = doc.get('proxies') or []
     whitelist = load_json_list(share_nodes_path)
-    if not include_owner_only:
-        exclude = exclude + owner_only_names(proxies)
 
-    if scope == 'full':
-        public_rules = list(doc.get('rules') or [])
-        drop, _, _ = plan_drop(proxies, public_rules, exclude, pool_dead)
-        picked = select_nodes_full(proxies, sorted(drop))
-        kept_names = {p['name'] for p in picked}
-        source_names = {str(p['name']) for p in proxies if isinstance(p, dict) and p.get('name')}
-        public_groups = prune_groups(
-            doc.get('proxy-groups') or [], drop | (source_names - kept_names))
-    else:
-        picked = select_nodes(proxies, whitelist, exclude + pool_dead)
-        public_groups, public_rules = None, None
-    assert_no_owner_only(picked, include_owner_only)
-    names = [p['name'] for p in picked]
-    if not names:
-        raise ValueError('render produced zero nodes; refusing to publish an empty subscription')
-
-    if user_credentials is not None:
-        _rules.substitute_credentials(picked, user_credentials, cred_map or [])
-
-    final_groups = public_groups
-    final_rules = public_rules
-    relay_dropped = 0
-    relay_added = False
-    if SUBSCRIBER_RELAY and user_credentials is not None:
-        relay_cred = (user_credentials.get(SUBSCRIBER_RELAY_CRED_KEY) or {}).get('uuid')
-        if relay_cred:
-            picked.append(relay_node_for(user_name, str(relay_cred)))
-            picked.append(relay_mesh_node_for(user_name, str(relay_cred)))
-            relay_added = True
-        pre_relay_names = {p['name'] for p in picked}
-        relay_dropped = apply_subscriber_relay(picked, relay=relay_added)
-        names = [p['name'] for p in picked]
-        if not names:
-            raise ValueError('render produced zero nodes; refusing to publish an empty subscription')
-        if relay_dropped:
-            dropped_by_relay = pre_relay_names - set(names)
-            final_groups = prune_subscriber_groups(
-                public_groups or [], dropped_by_relay, final_rules or [])
-
-    ingress_group: Optional[Dict[str, Any]] = None
-    if user_credentials is not None and ingress_entries:
-        ingress_proxies = _ingress.build_proxies(ingress_entries, {'id': user_id})
-        existing = {p.get('name') for p in picked if isinstance(p, dict)}
-        ingress_proxies = {n: p for n, p in ingress_proxies.items() if n not in existing}
-        ingress_names = list(ingress_proxies.keys())
-        picked.extend(ingress_proxies.values())
-        names = [p['name'] for p in picked]
-        ingress_group = _ingress.build_group(ingress_names)
-
-    if scope != 'full':
-        relay_hops = {SUBSCRIBER_RELAY_GROUP, SUBSCRIBER_RELAY_MESH_NAME}
-        auto = dict(PUBLIC_GROUPS[1])
-        auto['proxies'] = [n for n in names if n not in relay_hops]
-        proxy_grp = dict(PUBLIC_GROUPS[0])
-        proxy_grp['proxies'] = ['AUTO', 'DIRECT']
-        final_groups = [proxy_grp, auto]
-        final_rules = list(PUBLIC_RULES)
-
-    if relay_added:
-        if not any(isinstance(g, dict) and g.get('name') == SUBSCRIBER_RELAY_MESH_GROUP
-                   for g in (final_groups or [])):
-            final_groups = (final_groups or []) + [relay_pool_group_for()]
-        match_target = _match_target(final_rules or [])
-        for g in final_groups or []:
-            if (isinstance(g, dict) and isinstance(g.get('proxies'), list)
-                    and g.get('name') == match_target
-                    and SUBSCRIBER_RELAY_MESH_GROUP not in g['proxies']):
-                g['proxies'].append(SUBSCRIBER_RELAY_MESH_GROUP)
-
-    if ingress_group is not None:
-        if not any(isinstance(g, dict) and g.get('name') == ingress_group['name']
-                   for g in (final_groups or [])):
-            final_groups = (final_groups or []) + [ingress_group]
-        match_target = _match_target(final_rules or [])
-        for g in final_groups or []:
-            if (isinstance(g, dict) and isinstance(g.get('proxies'), list)
-                    and g.get('name') == match_target
-                    and ingress_group['name'] not in g['proxies']):
-                g['proxies'].append(ingress_group['name'])
-
-    if user_credentials is not None:
-        final_rules = with_server_direct_rules(final_rules or [], picked)
-
-    public = {
-        'mixed-port': 7890,
-        'allow-lan': False,
-        'mode': 'rule',
-        'log-level': 'info',
-        'unified-delay': True,
-        'ipv6': True,
-        'dns': {
-            'enable': True,
-            'ipv6': True,
-            'enhanced-mode': 'fake-ip',
-            'fake-ip-range': '198.18.0.1/16',
-            'default-nameserver': ['223.5.5.5', '119.29.29.29'],
-            'nameserver': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
-        },
-        'proxies': picked,
-        'proxy-groups': final_groups,
-        'rules': final_rules,
-    }
-
-    body = yaml.safe_dump(
-        public, allow_unicode=True, sort_keys=False, default_flow_style=False
+    picked, public_groups, public_rules = _select_and_prune_stage(
+        doc, proxies, whitelist, exclude, pool_dead,
+        scope=cfg.scope, include_owner_only=include_owner_only,
+        prefixes=cfg.owner_only_prefixes,
     )
-
-    if other_secrets:
-        leaked = [s for s in other_secrets if len(s) >= 8 and s in body]
-        if leaked:
-            raise ValueError(
-                'per-user leak gate: output contains other users\' credentials')
-
-    sha = hashlib.sha256(body.encode('utf-8')).hexdigest()
-    store_io.atomic_write_text(
-        out_path, body, mode=0o640, preserve_owner=False,
-        fsync=False, prefix='mango-share-')
+    picked, final_groups, final_rules, relay_dropped, relay_added, ingress_group = _apply_user_overlays_stage(
+        picked, public_groups, public_rules,
+        user_credentials=user_credentials,
+        cred_map=cred_map or [],
+        user_name=user_name,
+        user_id=user_id,
+        ingress_entries=ingress_entries,
+        config=cfg,
+    )
+    final_groups, final_rules = _assemble_groups_and_rules_stage(
+        picked, final_groups, final_rules,
+        scope=cfg.scope,
+        relay_added=relay_added,
+        ingress_group=ingress_group,
+        has_user_creds=(user_credentials is not None),
+    )
+    body = _serialize_and_gate_stage(picked, final_groups, final_rules, other_secrets=other_secrets)
+    body_bytes = body.encode('utf-8')
+    sha = hashlib.sha256(body_bytes).hexdigest()
 
     meta = {
-        'render_rev': RENDER_REV,
-        'scope': scope,
+        'render_rev': cfg.render_rev,
+        'scope': cfg.scope,
         'sha256': sha,
         'node_count': len(picked),
         'source_sha256': hashlib.sha256(source_bytes).hexdigest(),
         'source_node_count': len(proxies),
         'whitelist_count': len(whitelist),
-        'relay_dropped': relay_dropped if (SUBSCRIBER_RELAY and user_credentials is not None) else 0,
+        'relay_dropped': relay_dropped if (cfg.subscriber_relay and user_credentials is not None) else 0,
         'relay_added': relay_added,
         'generated_at': __json_ts__(),
     }
-    _write_meta(meta_path, meta)
+    _publish_output(out_path, meta_path, body_bytes, meta)
     return meta
 
 

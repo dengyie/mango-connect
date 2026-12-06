@@ -77,13 +77,13 @@ class MemberRoutesMixin:
     def _serve_home(self) -> None:
         user = self._current_user()
         role = str(user.get('role') or 'anon') if user else 'anon'
-        state = self._srv.STATE
+        state = self._ctx.state
         meta = state.read_meta()
         count = int(meta.get('node_count') or 0)
         regions = state.landing_regions()
         tok, setc = self._csrf_pair() if user else ('', None)
         headers = self._page_headers(setc)
-        html_body = self._srv.pages.landing_page(
+        html_body = self._ctx.pages.landing_page(
             node_count=count, regions=regions, role=role, logout_csrf=tok)
         self._send(200, html_body.encode('utf-8'),
                    ctype='text/html; charset=utf-8', headers=headers)
@@ -94,7 +94,7 @@ class MemberRoutesMixin:
             self._redirect('/login')
             return
         tok, setc = self._csrf_pair()
-        html_body = self._srv.pages.docs_page(
+        html_body = self._ctx.pages.docs_page(
             role=str(user.get('role') or 'user'), logout_csrf=tok)
         self._send_authed_html(html_body, user, setc)
 
@@ -104,8 +104,8 @@ class MemberRoutesMixin:
             self._redirect('/login')
             return
         tok, setc = self._csrf_pair()
-        clients_cache = self._srv.CLIENTS
-        html_body = self._srv.pages.clients_page(
+        clients_cache = self._ctx.clients
+        html_body = self._ctx.pages.clients_page(
             clients_cache.get(), mirror_enabled=clients_cache.enabled,
             role=str(user.get('role') or 'user'), logout_csrf=tok,
             device=clients.detect_platform(self.headers.get('User-Agent', '')))
@@ -117,11 +117,11 @@ class MemberRoutesMixin:
             self._redirect('/login')
             return
         tok, setc = self._csrf_pair()
-        state = self._srv.STATE
+        state = self._ctx.state
         is_admin = user.get('role') == 'admin'
         nodes, err = state.gateway_nodes(include_owner_only=is_admin)
         meta = state.read_meta()
-        html_body = self._srv.pages.nodes_page(
+        html_body = self._ctx.pages.nodes_page(
             nodes, err, active='nodes',
             role=str(user.get('role') or 'user'), logout_csrf=tok,
             aligned=meta.get('aligned'),
@@ -133,7 +133,7 @@ class MemberRoutesMixin:
         if user is None:
             self._send(401, json.dumps({'error': 'login required'}).encode())
             return
-        state = self._srv.STATE
+        state = self._ctx.state
         is_admin = user.get('role') == 'admin'
         nodes, err = state.gateway_nodes(include_owner_only=is_admin)
         if not nodes and err:
@@ -166,7 +166,7 @@ class MemberRoutesMixin:
             return
         tok, setc = self._csrf_pair()
         headers = self._page_headers(setc)
-        body = self._srv.pages.login_page(tok).encode('utf-8')
+        body = self._ctx.pages.login_page(tok).encode('utf-8')
         self._send(200, body, ctype='text/html; charset=utf-8', headers=headers)
 
     def _serve_dashboard(self) -> None:
@@ -180,9 +180,9 @@ class MemberRoutesMixin:
         query = parse_qs(urlsplit(self.path).query)
         msg = (query.get('msg') or [''])[0]
         err = (query.get('err') or [''])[0]
-        meta = self._srv.STATE.read_meta()
+        meta = self._ctx.state.read_meta()
         count = int(meta.get('node_count') or 0)
-        host = self._srv.pages.public_host()
+        host = self._ctx.pages.public_host()
         masked = f'{host}/sub/<你的专属令牌>'
         sub_url, sub_kind = '', 'token'
         if not fresh.get('token_id'):
@@ -209,7 +209,7 @@ class MemberRoutesMixin:
             last_used = int(last_map.get(str(fresh.get('token_id') or '')) or 0)
         except Exception:
             pass
-        html_body = self._srv.pages.dashboard_page(
+        html_body = self._ctx.pages.dashboard_page(
             fresh, tok, status_reason='' if ok else reason,
             masked_url=masked, sub_url=sub_url, sub_kind=sub_kind,
             node_count=count, last_used=last_used,
@@ -251,7 +251,7 @@ class MemberRoutesMixin:
         fresh = users.refresh_cycle(users.users_file(), rec) if rec else rec
         ok, reason = users.check_service(fresh) if fresh else (True, '')
         tok, setc = self._csrf_pair()
-        html_body = self._srv.pages.usage_page(
+        html_body = self._ctx.pages.usage_page(
             fresh, tok, target_name, detail,
             status_reason='' if ok else reason,
             is_admin=actor.get('role') == 'admin',
@@ -300,7 +300,7 @@ class MemberRoutesMixin:
         ip = self._client_ip()
         remain = users.login_lockout_remaining(ip, username)
         if remain > 0:
-            body = self._srv.pages.login_page(
+            body = self._ctx.pages.login_page(
                 self._field(form, 'csrf'),
                 error=f'失败次数过多，已临时锁定，请约 {max(1, remain // 60)} 分钟后再试',
                 username=username).encode('utf-8')
@@ -316,7 +316,7 @@ class MemberRoutesMixin:
             else:
                 password_ok = users.verify_password(rec, password)
         except users.ScryptBusy:
-            body = self._srv.pages.login_page(
+            body = self._ctx.pages.login_page(
                 self._field(form, 'csrf'),
                 error='系统繁忙，请稍后再试', username=username).encode('utf-8')
             self._send(429, body, ctype='text/html; charset=utf-8',
@@ -324,15 +324,15 @@ class MemberRoutesMixin:
             return
         if rec is None or not password_ok:
             users.record_login_fail(ip, username)
-            self._srv.constant_delay()
-            body = self._srv.pages.login_page(
+            self._ctx.constant_delay()
+            body = self._ctx.pages.login_page(
                 self._field(form, 'csrf'),
                 error='用户名或密码错误', username=username).encode('utf-8')
             self._send(401, body, ctype='text/html; charset=utf-8',
                        headers=[('Cache-Control', 'no-store'), *_html_security_headers()])
             return
         if rec.get('status') == 'disabled':
-            body = self._srv.pages.login_page(
+            body = self._ctx.pages.login_page(
                 self._field(form, 'csrf'),
                 error='账号已停用，订阅已停止服务。请联系分享者。',
                 username=username).encode('utf-8')
@@ -400,8 +400,8 @@ class MemberRoutesMixin:
             self._send(403, b'{"error":"csrf validation failed"}')
             return
         plaintext = self._rotate_user_token(user)
-        url = f'{self._srv.pages.public_host()}/sub/{plaintext}'
-        body = self._srv.pages.reveal_page(
+        url = f'{self._ctx.pages.public_host()}/sub/{plaintext}'
+        body = self._ctx.pages.reveal_page(
             url, back='/dashboard',
             role=str(user.get('role') or 'user'),
             logout_csrf=self._field(form, 'csrf')).encode('utf-8')

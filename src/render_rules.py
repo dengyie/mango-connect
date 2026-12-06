@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import ipaddress
 import math
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import share_constants as _sh
 
@@ -297,9 +298,14 @@ def apply_subscriber_relay(picked: List[Dict[str, Any]], *, relay: bool = True) 
     return dropped
 
 
-def relay_node_for(username: str, uuid: str) -> Dict[str, Any]:
-    host = os.environ.get('SHARE_RELAY_HOST', '')
-    port = int(os.environ.get('SHARE_RELAY_PORT', '20540'))
+def relay_node_for(
+    username: str,
+    uuid: str,
+    *,
+    config: Optional['RenderConfig'] = None,
+) -> Dict[str, Any]:
+    host = config.relay_host if config is not None else os.environ.get('SHARE_RELAY_HOST', '')
+    port = config.relay_port if config is not None else int(os.environ.get('SHARE_RELAY_PORT', '20540'))
     return {
         'name': SUBSCRIBER_RELAY_GROUP,
         'type': 'socks5',
@@ -311,9 +317,18 @@ def relay_node_for(username: str, uuid: str) -> Dict[str, Any]:
     }
 
 
-def relay_mesh_node_for(username: str, uuid: str) -> Dict[str, Any]:
-    host = os.environ.get('SHARE_RELAY_MESH_HOST', SUBSCRIBER_RELAY_MESH_SERVER)
-    port = int(os.environ.get('SHARE_RELAY_PORT', '20540'))
+def relay_mesh_node_for(
+    username: str,
+    uuid: str,
+    *,
+    config: Optional['RenderConfig'] = None,
+) -> Dict[str, Any]:
+    host = (
+        config.relay_mesh_host
+        if config is not None
+        else os.environ.get('SHARE_RELAY_MESH_HOST', SUBSCRIBER_RELAY_MESH_SERVER)
+    )
+    port = config.relay_port if config is not None else int(os.environ.get('SHARE_RELAY_PORT', '20540'))
     return {
         'name': SUBSCRIBER_RELAY_MESH_NAME,
         'type': 'socks5',
@@ -322,6 +337,83 @@ def relay_mesh_node_for(username: str, uuid: str) -> Dict[str, Any]:
         'username': username,
         'password': uuid,
         'udp': True,
+    }
+
+
+@dataclass(frozen=True)
+class RenderConfig:
+    """Explicit immutable configuration for subscription renders."""
+
+    scope: str = 'whitelist'
+    subscriber_relay: bool = False
+    owner_only_prefixes: Tuple[str, ...] = ('[hutao]', '[pokemon]')
+    relay_host: str = ''
+    relay_mesh_host: str = SUBSCRIBER_RELAY_MESH_SERVER
+    relay_port: int = 20540
+    render_rev: str = _sh.RENDER_REV
+    profile_title: str = _sh.PROFILE_TITLE
+
+    @classmethod
+    def from_env(
+        cls,
+        env: Optional[Dict[str, str]] = None,
+        *,
+        scope: Optional[str] = None,
+        subscriber_relay: Optional[bool] = None,
+        owner_only_prefixes: Optional[Tuple[str, ...]] = None,
+    ) -> 'RenderConfig':
+        src = env if env is not None else os.environ
+        eff_scope = scope if scope is not None else (
+            'full' if str(src.get('SHARE_SCOPE', '')).lower() == 'full' else 'whitelist'
+        )
+        eff_relay = (
+            bool(subscriber_relay)
+            if subscriber_relay is not None
+            else (src.get('SHARE_SUBSCRIBER_RELAY', '') == '1')
+        )
+        if owner_only_prefixes is not None:
+            eff_prefixes = tuple(owner_only_prefixes)
+        else:
+            raw_pre = src.get('SHARE_OWNER_ONLY_PREFIXES', '[hutao],[pokemon]')
+            eff_prefixes = tuple(x.strip() for x in raw_pre.split(',') if x.strip())
+        try:
+            eff_port = int(src.get('SHARE_RELAY_PORT', '20540'))
+        except ValueError:
+            eff_port = 20540
+        return cls(
+            scope=eff_scope,
+            subscriber_relay=eff_relay,
+            owner_only_prefixes=eff_prefixes,
+            relay_host=src.get('SHARE_RELAY_HOST', ''),
+            relay_mesh_host=src.get('SHARE_RELAY_MESH_HOST', SUBSCRIBER_RELAY_MESH_SERVER),
+            relay_port=eff_port,
+        )
+
+
+def build_clash_document(
+    proxies: List[Dict[str, Any]],
+    groups: Optional[List[Any]],
+    rules: Optional[List[Any]],
+) -> Dict[str, Any]:
+    """Assemble a sanitized standalone Clash/Mihomo root document."""
+    return {
+        'mixed-port': 7890,
+        'allow-lan': False,
+        'mode': 'rule',
+        'log-level': 'info',
+        'unified-delay': True,
+        'ipv6': True,
+        'dns': {
+            'enable': True,
+            'ipv6': True,
+            'enhanced-mode': 'fake-ip',
+            'fake-ip-range': '198.18.0.1/16',
+            'default-nameserver': ['223.5.5.5', '119.29.29.29'],
+            'nameserver': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
+        },
+        'proxies': proxies,
+        'proxy-groups': groups,
+        'rules': rules,
     }
 
 

@@ -453,6 +453,51 @@ class ReviewHardeningHttpTests(_HttpHarness):
             else:
                 os.environ['SHARE_SCOPE'] = old_sc
 
+    def test_bounded_server_and_app_context_backpressure(self):
+        import pages
+        import server as srv_mod
+        from web import AppContext
+
+        ctx = AppContext(
+            state=self.srv_mod.STATE,
+            clients=self.srv_mod.CLIENTS,
+            per_user_yaml=True,
+            started_at=time.time(),
+            pages=pages,
+            constant_delay=lambda: None,
+        )
+        bsrv = srv_mod.BoundedThreadingHTTPServer(
+            ('127.0.0.1', 0), srv_mod.Handler, max_workers=4, app_ctx=ctx,
+        )
+        bport = bsrv.server_address[1]
+        t = threading.Thread(target=bsrv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with urllib.request.urlopen(f'http://127.0.0.1:{bport}/health', timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertTrue(json.loads(resp.read())['per_user_yaml'])
+
+            # Exhaust all 4 semaphore permits -> extra request immediately receives HTTP 503
+            for _ in range(4):
+                self.assertTrue(bsrv._sem.acquire(blocking=False))
+            try:
+                import socket
+                with socket.create_connection(('127.0.0.1', bport), timeout=5) as s:
+                    s.sendall(b'GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n')
+                    raw = s.recv(1024)
+                self.assertIn(b'503 Service Unavailable', raw.splitlines()[0])
+                self.assertIn(b'{"error":"server busy"}', raw)
+            finally:
+                for _ in range(4):
+                    bsrv._sem.release()
+
+            with urllib.request.urlopen(f'http://127.0.0.1:{bport}/health', timeout=5) as resp2:
+                self.assertEqual(resp2.status, 200)
+        finally:
+            bsrv.shutdown()
+            bsrv.server_close()
+            t.join(timeout=2)
+
 
 class ReviewHardeningUnitTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -1036,6 +1081,92 @@ class ReviewHardeningUnitTests(unittest.TestCase):
         relay_usage.merge_updates(acc, {'alice': {'up': 10, 'down': 20}})
         relay_usage.merge_updates(acc, {'alice': {'up': 5, 'down': 15}, 'bob': {'up': 1, 'down': 2}})
         self.assertEqual(acc, {'alice': {'up': 15, 'down': 35}, 'bob': {'up': 1, 'down': 2}})
+
+    def test_architecture_closure_traffic_ingest_render_config_and_pool_hygiene(self):
+        import gateway_probe
+        import render_public
+        import traffic_ingest
+        import users
+        import yaml
+
+        # 1. traffic_ingest module + users.add_usage keeps DAILY_USAGE_KEEP_DAYS override intact
+        uf = self.root / 'users.json'
+        users.create_user(uf, 'alice', 'alicepass123')
+        old_keep = users.DAILY_USAGE_KEEP_DAYS
+        now = int(time.time())
+        old_day = time.strftime('%Y-%m-%d', time.localtime(now - 20 * 86400))
+        daily_f = users.daily_usage_file(uf)
+        daily_f.write_text(json.dumps({old_day: {'alice': [1, 2]}}), encoding='utf-8')
+        try:
+            users.DAILY_USAGE_KEEP_DAYS = 10
+            res = users.add_usage(uf, [{'user': 'alice', 'up': 100, 'down': 200}], 'node-1', now=now, batch_id='ti-1')
+            self.assertEqual(res['accepted'], 1)
+            self.assertEqual(traffic_ingest.add_usage(uf, [{'user': 'alice', 'up': 100, 'down': 200}], 'node-1', now=now, batch_id='ti-1')['duplicate'], True)
+            daily_data = json.loads(daily_f.read_text(encoding='utf-8'))
+            self.assertNotIn(old_day, daily_data)
+        finally:
+            users.DAILY_USAGE_KEEP_DAYS = old_keep
+
+        # 2. Explicit RenderConfig works without mutating module globals or os.environ
+        clash_src = self.root / 'cfg-src.yaml'
+        wl = self.root / 'cfg-wl.json'
+        ex = self.root / 'cfg-ex.json'
+        out = self.root / 'cfg-out.yaml'
+        doc = {
+            'proxies': [
+                {'name': 'ext-node', 'type': 'ss', 'server': '8.8.4.4', 'port': 443,
+                 'cipher': 'aes-128-gcm', 'password': 'p'},
+                {'name': '[hutao] priv-unmanaged', 'type': 'ss', 'server': '8.8.8.8', 'port': 443,
+                 'cipher': 'aes-128-gcm', 'password': 'p'},
+                {'name': '[hutao] loaded', 'type': 'ss', 'server': '8.8.8.8', 'port': 444,
+                 'cipher': 'aes-128-gcm', 'password': 'p'},
+                {'name': 'int-mesh·mesh', 'type': 'trojan', 'server': '10.144.144.32', 'port': 443, 'password': 'p'},
+                {'name': 'v6-pub', 'type': 'vless', 'server': '2606:4700:4700::1111', 'port': 443, 'uuid': 'u'},
+            ],
+            'proxy-groups': [],
+            'rules': ['MATCH,PROXY'],
+        }
+        clash_src.write_text(yaml.safe_dump(doc), encoding='utf-8')
+        wl.write_text('["ext-node"]', encoding='utf-8')
+        ex.write_text('[]', encoding='utf-8')
+        cfg = render_public.RenderConfig(
+            scope='whitelist',
+            subscriber_relay=True,
+            owner_only_prefixes=('[hutao]',),
+            relay_host='198.51.100.8',
+            relay_port=20541,
+        )
+        old_mod_relay = render_public.SUBSCRIBER_RELAY
+        try:
+            render_public.SUBSCRIBER_RELAY = False
+            render_public.render_user(
+                clash_src, wl, ex, out, None,
+                user={'id': 'u1', 'username': 'alice', 'credentials': {'MANGO-RELAY': {'uuid': 'R-UUID'}}},
+                cred_map=[], other_secrets=[], config=cfg,
+            )
+            rendered = yaml.safe_load(out.read_text(encoding='utf-8'))
+            by_name = {p['name']: p for p in rendered['proxies']}
+            self.assertEqual(by_name['mango-relay']['server'], '198.51.100.8')
+            self.assertEqual(by_name['mango-relay']['port'], 20541)
+            self.assertFalse(render_public.SUBSCRIBER_RELAY)
+
+            # 3. gateway_probe.filter_pool_candidates removes unmanaged owner-only & internal mesh ghosts
+            export_rows = [{'name': p['name']} for p in doc['proxies']]
+            self.assertEqual(
+                gateway_probe.filter_pool_candidates(clash_src, export_rows, None),
+                [p['name'] for p in doc['proxies']],
+            )
+            render_public.SUBSCRIBER_RELAY = True
+            filtered = gateway_probe.filter_pool_candidates(
+                clash_src, export_rows, {'ext-node', '[hutao] loaded'},
+            )
+            self.assertIn('ext-node', filtered)
+            self.assertIn('[hutao] loaded', filtered)
+            self.assertIn('v6-pub', filtered)
+            self.assertNotIn('[hutao] priv-unmanaged', filtered)
+            self.assertNotIn('int-mesh·mesh', filtered)
+        finally:
+            render_public.SUBSCRIBER_RELAY = old_mod_relay
 
 
 if __name__ == '__main__':
