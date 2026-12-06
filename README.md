@@ -42,22 +42,36 @@ self-contained: every CSS and JS asset is inline, under a strict CSP.
 
 ```
 src/
-  server.py           HTTP server (ThreadingHTTPServer) – all routes
-  pages.py            SSR templates (paper-ink UI, inline icon set, theme toggle)
-  render_public.py    gateway pool -> public YAML (+ leak check CLI)
+  server.py            HTTP server entrypoint (ThreadingHTTPServer) + route dispatch
+  share_state.py       thread-safe render state, per-user cache, ingress memo
+  gateway_probe.py     gateway export inspection + background delay-probe worker
+  web/                 HTTP route mixins (base, sub, member, admin)
+  pages.py             SSR templates facade
+  ui/                  SSR UI package (icons, styles, scripts, shell, page views)
+  render_public.py     gateway pool -> public YAML orchestration + CLI
+  render_rules.py      node selection, relay tier, credential substitution rules
   format_converters.py clash -> sing-box / surge / qx / share-URI
-  tokens.py           token store + CLI
-  users.py            accounts / sessions / quotas + CLI
-  notify.py           reminder engine + CLI
-  state_backup.py     snapshots / restore / log rotation
-  sync_exclude.py     dead-node exclude list sync
-  share_constants.py  shared constants + path/env defaults
+  tokens.py            token store + CLI
+  users.py             accounts, cycles, service gate, quota ledger
+  auth.py              scrypt password hashing, HMAC sessions/CSRF, login lockout
+  users_cli.py         user management CLI subcommands
+  usage_stats.py       rotating ingest log aggregation (daily trend + per-node)
+  relay_usage.py       relay-meter controller polling + idempotent ingest loop
+  ingress.py           backbone ingress manifest fetch & validation
+  clients.py           client download mirror manifest cache + platform detection
+  node_pool.py         self-maintained probe state machine + dead-node persistence
+  notify.py            reminder engine + CLI
+  state_backup.py      snapshots / restore / log rotation
+  sync_exclude.py      dead-node exclude list sync
+  store_io.py          shared flock, atomic write, JSONL append, MtimeCache helpers
+  share_constants.py   shared constants, yaml_load, path/env defaults
 scripts/
-  bootstrap.sh        rebuild supervisor runtime from the durable state dir
+  bootstrap.sh         rebuild supervisor runtime from the durable state dir
+  ci-deploy.sh         staged CI deploy with AST/import checks & rollback
   sync-from-gateway.sh cron: ask the gateway to refresh its client export
-  node-agent/         sing-box traffic agent + systemd unit + rollout SOP
-assets/brand/         logo
-tests/                unittest suite
+  node-agent/          sing-box traffic agent + systemd unit + rollout SOP
+assets/brand/          logo
+tests/                 unittest suite
 ```
 
 ## Quick start

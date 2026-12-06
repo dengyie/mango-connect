@@ -4,19 +4,16 @@
 Reads a 3xui-health results.json ({alive, slow, dead}) and merges the dead
 list into SHARE_STATE_DIR/exclude.json, which render_public.py hard-filters.
 Run after each confirm_dead.py pass; safe to re-run (idempotent union).
-
-Usage:
-    python3 sync_exclude.py [results.json]
 """
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import render_public  # for default_paths()
+import store_io
 
 
 def main() -> int:
@@ -34,11 +31,14 @@ def main() -> int:
     current = render_public.load_json_list(paths['exclude'])
     merged = sorted(set(current) | set(dead))
     added = len(merged) - len(current)
-    paths['exclude'].parent.mkdir(parents=True, exist_ok=True)
-    tmp = paths['exclude'].with_suffix('.tmp')
-    tmp.write_text(json.dumps({'nodes': merged}, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
-    os.chmod(tmp, 0o640)
-    os.replace(tmp, paths['exclude'])
+    store_io.atomic_write_text(
+        paths['exclude'],
+        json.dumps({'nodes': merged}, ensure_ascii=False, indent=1) + '\n',
+        mode=0o640,
+        preserve_owner=True,
+        fsync=False,
+        prefix='.exclude-',
+    )
     print(f'exclude.json: {len(current)} -> {len(merged)} (+{added} dead from {results_path.name})')
     return 0
 

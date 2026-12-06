@@ -1,0 +1,274 @@
+"""Shared HTTP handler base: cookies, sessions, CSRF, security headers, health."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import math
+import re
+import sys
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import render_public
+import share_constants as const
+import users
+
+
+# Whole-site CSP: every asset is same-origin (brand PNG, inline style/script
+# for the self-contained SSR pages), no third-party anything by design.
+_CSP = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+    "form-action 'self'"
+)
+
+_TOKEN_IN_PATH = re.compile(r'(/(?:sub|info)/)([^?\s]+)')
+
+
+def _html_security_headers() -> list:
+    """Headers for HTML faces (defense-in-depth on top of the fully
+    self-contained pages: no framing, no referrer leak, no sniffing)."""
+    return [
+        ('Content-Security-Policy', _CSP),
+        ('X-Frame-Options', 'DENY'),
+        ('Referrer-Policy', 'no-referrer'),
+    ]
+
+
+def _csv_cell(value: Any) -> str:
+    """Neutralise spreadsheet formula injection: audit fields carry
+    user-controlled text (usernames, login attempts), and a cell starting
+    with = + - @ (or tab/CR) is executed by Excel/Sheets on open."""
+    text = '' if value is None else str(value)
+    if text and text[0] in '=+-@\t\r':
+        return "'" + text
+    return text
+
+
+class BaseShareHandler(BaseHTTPRequestHandler):
+    server_version = 'mango-share/1'
+    protocol_version = 'HTTP/1.1'
+    # Socket timeout: a client that stalls mid-request (or idles on a
+    # keep-alive connection) must not pin a server thread forever.
+    timeout = 30
+
+    _TOKEN_IN_PATH = _TOKEN_IN_PATH
+    _BRAND_ASSET = Path(__file__).resolve().parent.parent.parent / 'assets/brand/mango-connect-mark.png'
+
+    @property
+    def _srv(self) -> Any:
+        """Dynamic lookup of the active `server` module so reload() and test
+        monkeypatches (STATE, CLIENTS, PER_USER_YAML, pages, constant_delay)
+        always take effect."""
+        mod = sys.modules.get('server')
+        return mod if mod is not None else sys.modules[type(self).__module__]
+
+    def log_request(self, code: int | str = '-', size: int | str = '-') -> None:  # noqa: N802
+        # Default log_request logs the request line, which carries the full
+        # token. Redact it; keep only the first 4 chars for correlation.
+        raw = getattr(self, 'path', '-') or '-'
+        command = getattr(self, 'command', '-')
+        path = urlsplit(raw).path
+        redacted = self._TOKEN_IN_PATH.sub(
+            lambda mm: mm.group(1) + mm.group(2)[:4] + '…',
+            path,
+        )
+        sys.stderr.write('%s mango-share %s %s %s\n' % (
+            time.strftime('%Y-%m-%dT%H:%M:%S'), command, redacted, code))
+
+    def log_message(self, fmt: str, *args) -> None:  # noqa: N802
+        msg = fmt % args
+        if msg.startswith('Request timed out'):
+            return  # idle keep-alive socket hitting `timeout`: not an error
+        msg = self._TOKEN_IN_PATH.sub(lambda mm: mm.group(1) + '…', msg)
+        sys.stderr.write('%s mango-share %s\n' % (time.strftime('%Y-%m-%dT%H:%M:%S'), msg))
+
+    def _send(self, code: int, body: bytes = b'', ctype: str = 'application/json',
+              headers: dict | list | None = None) -> None:
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        # Invite-only site: no page or subscription body belongs in a search
+        # index (the edge-managed robots.txt allows search crawlers).
+        self.send_header('X-Robots-Tag', 'noindex, nofollow, noarchive')
+        items = (headers or {}).items() if isinstance(headers, dict) else (headers or [])
+        for k, v in items:
+            self.send_header(k, v)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        if body and self.command != 'HEAD':
+            self.wfile.write(body)
+
+    def _internal_error(self) -> None:
+        """Unhandled failure: full traceback to the server log, a generic
+        body to the (public) client - exception text carries internal paths
+        and state that must not leave the box."""
+        sys.stderr.write('mango-share ERROR %s %s\n%s' % (
+            getattr(self, 'command', '-'),
+            self._TOKEN_IN_PATH.sub(r'\1…', urlsplit(getattr(self, 'path', '') or '').path),
+            traceback.format_exc()))
+        try:
+            self._send(500, b'{"error":"internal server error"}')
+        except OSError:
+            pass  # client already gone
+
+    def _serve_brand_asset(self) -> None:
+        try:
+            body = self._BRAND_ASSET.read_bytes()
+        except OSError:
+            self._send(404, b'{"error":"not found"}')
+            return
+        self._send(200, body, ctype='image/png',
+                   headers={'Cache-Control': 'public, max-age=86400, immutable'})
+
+    def _serve_health(self) -> None:
+        """Unauthenticated liveness probe for supervisor/CF checks: public
+        metadata only (node count is already on the homepage), no state."""
+        state = self._srv.STATE
+        clients_cache = self._srv.CLIENTS
+        meta = state.read_meta()
+        count = int(meta.get('node_count') or 0)
+        c_data = clients_cache.get()
+        payload = {
+            'ok': True,
+            'service': 'mango-share',
+            'node_count': count,
+            'uptime_s': int(time.time() - self._srv._STARTED_AT),
+            'render_rev': const.RENDER_REV,
+            'share_scope': render_public.share_scope(),
+            'aligned_with_gateway': meta.get('aligned'),
+            'node_pool': state.pool.counts(),
+            'clients_mirror': {
+                'enabled': clients_cache.enabled,
+                'apps': len(c_data['apps']),
+                'generated': int(c_data['generated']),
+                'error': clients_cache.last_error,
+            },
+            'per_user_yaml': bool(self._srv.PER_USER_YAML),
+        }
+        self._send(200, json.dumps(payload).encode(),
+                   headers={'Cache-Control': 'no-store'})
+
+    # ------------------------------------------------------------- sessions
+
+    def _cookies(self) -> dict:
+        out = {}
+        for part in (self.headers.get('Cookie') or '').split(';'):
+            if '=' in part:
+                k, v = part.split('=', 1)
+                out[k.strip()] = v.strip()
+        return out
+
+    def _secure_cookies(self) -> bool:
+        return (self.headers.get('X-Forwarded-Proto') or '') == 'https'
+
+    def _cookie_header(self, name: str, value: str, max_age: int) -> str:
+        parts = [f'{name}={value}', 'Path=/', f'Max-Age={max_age}', 'SameSite=Lax', 'HttpOnly']
+        if self._secure_cookies():
+            parts.append('Secure')
+        return '; '.join(parts)
+
+    def _client_ip(self) -> str:
+        peer = self.client_address[0] if self.client_address else ''
+        if peer in ('127.0.0.1', '::1') or peer.startswith('127.'):
+            cip = (self.headers.get('CF-Connecting-IP') or '').strip()
+            if cip:
+                return cip[:64]
+        return peer
+
+    def _current_user(self) -> dict | None:
+        self._session_payload = None
+        tok = self._cookies().get(users.SESSION_COOKIE, '')
+        if not tok:
+            return None
+        try:
+            secret = users.load_secret()
+            payload = users.read_session(secret, tok)
+        except OSError:
+            return None
+        if not payload:
+            return None
+        records = users.load_cached(users.users_file())
+        rec = users.find_by_id(records, payload.get('uid'))
+        if rec is None:
+            return None
+        if int(payload.get('e', 0) or 0) != int(rec.get('session_epoch', 0) or 0):
+            return None
+        if rec.get('status') == 'disabled':
+            return None
+        self._session_payload = payload
+        return rec
+
+    def _slide_session_cookie(self, user: dict) -> str | None:
+        """Sliding expiry: when less than half the session TTL remains,
+        re-issue the cookie so an actively-used session is never logged out
+        mid-usage. Returns a Set-Cookie header or None."""
+        payload = getattr(self, '_session_payload', None)
+        if not payload or not users.session_needs_slide(payload):
+            return None
+        session = users.issue_session(
+            users.load_secret(), user['id'],
+            ttl=users.SESSION_TTL,
+            epoch=int(user.get('session_epoch', 0) or 0))
+        return self._cookie_header(users.SESSION_COOKIE, session, users.SESSION_TTL)
+
+    def _csrf_pair(self) -> tuple:
+        """(csrf_token, set_cookie_header_or_None). Reuse the browser's token
+        so forms rendered earlier still validate on submit."""
+        tok = self._cookies().get(users.CSRF_COOKIE, '')
+        if tok:
+            return tok, None
+        tok = users.new_csrf_token()
+        return tok, self._cookie_header(users.CSRF_COOKIE, tok, users.CSRF_TTL)
+
+    def _csrf_ok(self, form: dict) -> bool:
+        cookie = self._cookies().get(users.CSRF_COOKIE, '')
+        field = (form.get('csrf') or [''])[0]
+        return bool(cookie) and bool(field) and hmac.compare_digest(cookie, field)
+
+    @staticmethod
+    def _field(form: dict, name: str) -> str:
+        return (form.get(name) or [''])[0]
+
+    @staticmethod
+    def _num(raw: str, default: float, hi: float) -> float:
+        raw = (raw or '').strip()
+        if not raw:
+            return default
+        v = float(raw)
+        if not math.isfinite(v) or abs(v) > hi:
+            raise ValueError('数值超出范围')
+        return v
+
+    def _redirect(self, location: str, extra: list | None = None) -> None:
+        headers = [('Location', location)] + (extra or [])
+        self._send(303, b'', headers=headers)
+
+    def _page_headers(self, *setcs: str | None) -> list:
+        """Common response headers for HTML faces; emits every non-empty Set-Cookie."""
+        headers = [('Cache-Control', 'no-store'), *_html_security_headers()]
+        for c in setcs:
+            if c:
+                headers.append(('Set-Cookie', c))
+        return headers
+
+    def _send_authed_html(self, html_body: str, actor: dict,
+                          csrf_set_cookie: str | None) -> None:
+        """Send an authenticated HTML page with both sliding-session and CSRF cookies."""
+        headers = self._page_headers(self._slide_session_cookie(actor), csrf_set_cookie)
+        self._send(200, html_body.encode('utf-8'),
+                   ctype='text/html; charset=utf-8', headers=headers)
+
+    def _audit(self, actor: str, action: str, **detail) -> None:
+        """Append the admin/account action to the append-only audit trail."""
+        try:
+            users.append_audit({'actor': actor, 'ip': self._client_ip(),
+                                'action': action, **detail})
+        except OSError:
+            pass

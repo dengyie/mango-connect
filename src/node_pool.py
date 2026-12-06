@@ -12,33 +12,17 @@ gateway uses, so a verdict here == "works through our clash"):
     unmanaged  in the export but not loaded by the gateway (e.g. IPv6-only
                nodes the IPv4-only gateway host cannot dial): never probed,
                never dropped.
-
-A node's very first probe decides its initial state (success -> alive,
-failure -> suspect), so a fresh pool converges in one round instead of
-starting everything in quarantine.
-
-Only `dead` nodes leave the subscription (pool-dead.json, read by
-render_public); suspect nodes keep being distributed - clients' url-test
-groups route around a flaky node, while dropping it on a blip would cost
-users a working server.
-
-False-death guards:
-- a failure is two failed attempts (the probe function retries once);
-- controller/transport errors (gateway down, unknown name) never count;
-- breaker: if a round has failures but no success, a few known-good
-  "canary" nodes are probed; if they fail too the problem is our side
-  (gateway host network), so the round's failures are discarded.
 """
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
+
+import store_io
 
 ALIVE, SUSPECT, DEAD, UNMANAGED = 'alive', 'suspect', 'dead', 'unmanaged'
 STATUSES = (ALIVE, SUSPECT, DEAD, UNMANAGED)
@@ -46,7 +30,7 @@ STATUSES = (ALIVE, SUSPECT, DEAD, UNMANAGED)
 OK, FAIL, ERROR = 'ok', 'fail', 'error'
 
 INTERVAL = {ALIVE: 600, SUSPECT: 1800, DEAD: 86400}
-ERROR_RETRY = 120              # transport error / breaker: retry soon, no count
+ERROR_RETRY = 120
 ALIVE_FAILS_TO_SUSPECT = 3
 SUSPECT_FAILS_TO_DEAD = 10
 SUSPECT_OKS_TO_ALIVE = 2
@@ -96,7 +80,6 @@ def apply_outcome(rec: dict, outcome: str, delay: Optional[int],
     if new != old:
         rec['status'] = new
         rec['since'] = now
-        # each state counts its own streak from zero
         if not (first and new == SUSPECT):
             rec['fails'] = 0
         if new != ALIVE and outcome == OK:
@@ -106,23 +89,13 @@ def apply_outcome(rec: dict, outcome: str, delay: Optional[int],
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix='.pool-', suffix='.tmp', dir=str(path.parent))
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            f.write(text)
-        os.chmod(tmp, 0o640)
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    store_io.atomic_write_text(
+        path, text, mode=0o640, preserve_owner=True, fsync=True, prefix='.pool-')
 
 
 class NodePool:
     """Thread-safe pool persisted to `path`; the dead list is mirrored to
-    `dead_path` ({"nodes": [...]}) only when it changes, so the renderer's
-    input fingerprint moves only on real membership changes."""
+    `dead_path` ({"nodes": [...]}) only when it changes."""
 
     def __init__(self, path: Path, dead_path: Path) -> None:
         self.path = Path(path)
@@ -134,7 +107,6 @@ class NodePool:
         self.last_error = ''
         self._load()
 
-    # -- persistence -----------------------------------------------------
     def _load(self) -> None:
         try:
             data = json.loads(self.path.read_text(encoding='utf-8'))
@@ -170,11 +142,8 @@ class NodePool:
         with self.lock:
             self._save_locked()
 
-    # -- membership ------------------------------------------------------
     def sync(self, names: Iterable[str], managed: Optional[set],
              now: Optional[float] = None) -> None:
-        """Track exactly `names` (the export). `managed` = names the gateway
-        can probe; None = unknown (gateway unreachable): leave states as-is."""
         now = time.time() if now is None else now
         names = list(dict.fromkeys(names))
         with self.lock:
@@ -192,7 +161,6 @@ class NodePool:
                 elif rec['status'] == UNMANAGED:
                     self.nodes[n] = new_record(now)
 
-    # -- probing ---------------------------------------------------------
     def due(self, now: float, limit: int) -> List[str]:
         with self.lock:
             rows = [(r['next_due'], n) for n, r in self.nodes.items()
@@ -209,8 +177,7 @@ class NodePool:
 
     def run_round(self, probe: ProbeFn, *, now: Optional[float] = None,
                   limit: int = 40, workers: int = 4) -> List[Tuple[str, str, str]]:
-        """Probe every due node (up to `limit`), apply the breaker, persist.
-        Returns the status changes [(name, old, new)]."""
+        """Probe every due node (up to `limit`), apply the breaker, persist."""
         now = time.time() if now is None else now
         names = self.due(now, limit)
         if not names:
@@ -218,18 +185,20 @@ class NodePool:
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
             results = dict(zip(names, pool.map(probe, names)))
         outcomes = [o for o, _ in results.values()]
+        breaker_tripped = False
         if FAIL in outcomes and OK not in outcomes:
             canaries = self._canaries(set(names))
             if canaries:
                 with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
                     checks = list(pool.map(probe, canaries))
                 if not any(o == OK for o, _ in checks):
-                    # our side is down, not the nodes: discard the failures
                     results = {n: ((ERROR, None) if o == FAIL else (o, d))
                                for n, (o, d) in results.items()}
-                    self.last_error = 'probe breaker: canaries unreachable'
+                    breaker_tripped = True
         changes: List[Tuple[str, str, str]] = []
         with self.lock:
+            if breaker_tripped:
+                self.last_error = 'probe breaker: canaries unreachable'
             for n, (outcome, delay) in results.items():
                 rec = self.nodes.get(n)
                 if rec is None:
@@ -246,7 +215,6 @@ class NodePool:
             self._save_locked()
         return changes
 
-    # -- views -----------------------------------------------------------
     def snapshot(self) -> Dict[str, dict]:
         with self.lock:
             return {n: dict(r) for n, r in self.nodes.items()}

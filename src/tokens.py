@@ -6,17 +6,15 @@ tokens.json: [{id, name, token_sha256, created, last_used, revoked}]
 - No PANEL_PASSWORD fallback: a share token never grants panel access.
 - Management is CLI-only; the public server has no admin API.
 
-Concurrency: token.json reads/writes are serialized with an flock on a
-sidecar .lock file (NFS-safe pattern from clash_lock). The server records
-per-request usage to an append-only usage log, never rewriting tokens.json
-from the hot path; CLI `list` merges it for display.
+Concurrency: store reads/writes are serialized with an exclusive flock on a
+sidecar .lock file (NFS-safe pattern). Per-path mtime caching ensures
+tokens.json and nodes.json never overwrite each other's cached records under
+concurrent threads.
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
-import fcntl
 import base64
 import hashlib
 import hmac
@@ -24,13 +22,14 @@ import json
 import os
 import secrets
 import sys
-import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from state_backup import rotate_log_if_large, snapshot
 from share_constants import state_dir
+from state_backup import rotate_log_if_large, snapshot
+import store_io
 
 TOKEN_MODE = 0o640
 
@@ -61,26 +60,8 @@ def _usage_for(token_path: Path) -> Path:
     return token_path.parent / 'usage.log'
 
 
-def _locked(path: Path):
-    """Context manager factory: exclusive flock on a sidecar lock file.
-    Never creates directories: the store dir must already exist (the deploy
-    layout guarantees it); on a machine without the state dir, callers get
-    empty/ENOENT semantics instead of silently mkdir-ing the state dir."""
-    lock_path = path.with_suffix(path.suffix + '.lock')
-
-    @contextlib.contextmanager
-    def _ctx():
-        f = open(lock_path, 'a')
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            yield
-        finally:
-            try:
-                fcntl.flock(f, fcntl.LOCK_UN)
-            finally:
-                f.close()
-
-    return _ctx()
+# Kept as `_locked` for backward compatibility with existing callers/tests.
+_locked = store_io.file_lock
 
 
 def _hash(token: str) -> str:
@@ -96,60 +77,27 @@ def load(path: Path) -> List[Dict[str, Any]]:
     return data
 
 
-# Read cache for the hot path (server verify): identity = (path, mtime_ns,
-# size). The store only ever changes via save() under the flock, so a stable
-# (mtime_ns, size) means the bytes we cached are the bytes on disk - same
-# assumption _hash_inputs and the export cache already make for other files.
-# Callers that hold the flock (CLI writers) bypass it via load_unlocked to
-# avoid caching a store they are about to replace.
-_LOAD_CACHE: Dict[str, Any] = {'key': None, 'records': []}
+# Thread-safe per-path read cache: tokens.json and nodes.json stay isolated
+# even under concurrent verify() calls from ThreadingHTTPServer workers.
+_STORE_CACHE = store_io.MtimeCache()
 
 
 def load_cached(path: Path) -> List[Dict[str, Any]]:
-    """verify() fast path: no flock, no read when the store is unchanged.
-    Falls back to the locked load when anything is off (first read, changed
-    file, stat error, unparsable cache)."""
-    try:
-        st = path.stat()
-    except OSError:
-        return []
-    key = (str(path), st.st_mtime_ns, st.st_size)
-    recs = _LOAD_CACHE.get('records')
-    if _LOAD_CACHE.get('key') == key and isinstance(recs, list):
-        return recs
-    with _locked(path):
-        recs = load(path)
-    _LOAD_CACHE['key'] = key
-    _LOAD_CACHE['records'] = recs
-    return recs
+    """verify() fast path: no flock, no read when the store is unchanged."""
+    return _STORE_CACHE.get_or_load(path, load, default=list, lock_on_miss=True)
 
 
 def save(path: Path, records: List[Dict[str, Any]]) -> None:
     snapshot(path)  # rotate a backup of the current store before replacing it
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix='tokens-', suffix='.tmp', dir=str(path.parent))
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            f.write(json.dumps(records, ensure_ascii=False, indent=2) + '\n')
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, TOKEN_MODE)
-        # Preserve ownership across the atomic replace: the CLI may run as
-        # root while the service runs as an unprivileged user; without this,
-        # a root-run add/revoke leaves the store unreadable (401->500 outage).
-        try:
-            st = path.stat()
-            os.chown(tmp, st.st_uid, st.st_gid)
-        except (PermissionError, OSError):
-            pass  # non-root caller: file already belongs to them
-        os.replace(tmp, path)
-        # Invalidate the server-side read cache; next verify() re-reads.
-        _LOAD_CACHE['key'] = None
-        _LOAD_CACHE['records'] = []
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    store_io.atomic_write_text(
+        path,
+        json.dumps(records, ensure_ascii=False, indent=2) + '\n',
+        mode=TOKEN_MODE,
+        preserve_owner=True,
+        fsync=True,
+        prefix='tokens-',
+    )
+    _STORE_CACHE.invalidate(path)
 
 
 def _save_locked(path: Path, records: List[Dict[str, Any]]) -> None:
@@ -158,11 +106,7 @@ def _save_locked(path: Path, records: List[Dict[str, Any]]) -> None:
 
 
 def verify(path: Path, token: str) -> Optional[Dict[str, Any]]:
-    """Return the matching active record, or None. Empty tokens never match.
-    Read-only under shared understanding: verification never rewrites the
-    store, so a concurrent CLI add/revoke cannot be lost by a lookup.
-    Reads go through the (mtime, size) cache: the flock is only taken when
-    the store actually changed - the common case is zero locks per request."""
+    """Return the matching active record, or None. Empty tokens never match."""
     if not token:
         return None
     digest = _hash(token)
@@ -174,33 +118,41 @@ def verify(path: Path, token: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-# Client poll cadence is minutes at best; a 60s dedupe window keeps the
-# last-used record accurate to the minute while collapsing bursts of
-# conditional polls (304s included) into one lock+append on NFS.
-_TOUCH_WINDOW = 60
-_TOUCH_LAST: Dict[str, Any] = {'id': None, 'at': 0.0}
+# Client poll cadence is minutes at best; a 60s per-token-id dedupe window
+# keeps last-used accurate to the minute while collapsing bursts of polls.
+_TOUCH_WINDOW = 60.0
+_TOUCH_MAX_ENTRIES = 4096
+_TOUCH_LAST: Dict[str, float] = {}
+_TOUCH_LOCK = threading.Lock()
 
 
 def touch(rec: Dict[str, Any], path: Path) -> None:
-    """Record a use. Appends to usage.log (cheap, no read-modify-write of
-    tokens.json); CLI list merges it for the last_used column.
-    No-op when the state dir doesn't exist (local dev / no deployment).
-    Debounced per token id: repeated polls inside the window update nothing
-    (in-process memory; a restart just re-records, which is harmless)."""
+    """Record a use to usage.log (never rewriting tokens.json on the hot path).
+    Debounced per token id under a mutex so concurrent clients never bypass
+    each other's cooldown window."""
     if not path.parent.exists():
         return
     rid = str(rec.get('id'))
-    now = time.time()
-    if _TOUCH_LAST['id'] == rid and now - _TOUCH_LAST['at'] < _TOUCH_WINDOW:
-        return
-    entry = {'id': rec.get('id'), 'name': rec.get('name'), 'at': int(now)}
     u = _usage_for(path)
-    with _locked(u):
-        rotate_log_if_large(u)
-        with open(u, 'a', encoding='utf-8') as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + '\n')
-    _TOUCH_LAST['id'] = rid
-    _TOUCH_LAST['at'] = now
+    tkey = f'{u.resolve()}:{rid}'
+    now = time.time()
+    with _TOUCH_LOCK:
+        last_at = _TOUCH_LAST.get(tkey)
+        if last_at is not None and now - last_at < _TOUCH_WINDOW:
+            return
+    entry = {'id': rec.get('id'), 'name': rec.get('name'), 'at': int(now)}
+    store_io.append_jsonl_locked(
+        u, [json.dumps(entry, ensure_ascii=False)], rotate_fn=rotate_log_if_large)
+    with _TOUCH_LOCK:
+        if len(_TOUCH_LAST) >= _TOUCH_MAX_ENTRIES and tkey not in _TOUCH_LAST:
+            cutoff = now - _TOUCH_WINDOW
+            stale = [k for k, ts in _TOUCH_LAST.items() if ts < cutoff]
+            for k in stale:
+                del _TOUCH_LAST[k]
+            if len(_TOUCH_LAST) >= _TOUCH_MAX_ENTRIES:
+                oldest = min(_TOUCH_LAST, key=_TOUCH_LAST.__getitem__)
+                del _TOUCH_LAST[oldest]
+        _TOUCH_LAST[tkey] = now
 
 
 def last_used_map(path: Path) -> Dict[str, int]:
@@ -222,12 +174,7 @@ def last_used_map(path: Path) -> Dict[str, int]:
 
 
 def derive_token(secret: bytes, nonce: str) -> str:
-    """Account-bound subscription token: HMAC(secret.key, nonce). Only the
-    SHA-256 and the (non-secret) nonce are stored, yet the server can show
-    the owner their link again on the dashboard. Anyone holding secret.key
-    can already forge sessions and export links, so this adds no new
-    exposure; rotating secret.key invalidates the derivation (the hash check
-    in recover_token then hides the link instead of showing a wrong one)."""
+    """Account-bound subscription token: HMAC(secret.key, nonce)."""
     mac = hmac.new(secret, b'mango-sub-token|v1|' + nonce.encode('ascii'),
                    hashlib.sha256).digest()
     return base64.urlsafe_b64encode(mac[:24]).decode('ascii')
@@ -235,7 +182,7 @@ def derive_token(secret: bytes, nonce: str) -> str:
 
 def recover_token(secret: bytes, rec: Optional[Dict[str, Any]]) -> Optional[str]:
     """Plaintext of a derived, unrevoked token record; None for legacy random
-    tokens (never persisted, cannot be shown again) or on any mismatch."""
+    tokens or on any mismatch."""
     if not rec or rec.get('revoked'):
         return None
     nonce = str(rec.get('derive_nonce') or '')
@@ -248,7 +195,7 @@ def recover_token(secret: bytes, rec: Optional[Dict[str, Any]]) -> Optional[str]
 
 
 def find_by_id(path: Path, token_id: str) -> Optional[Dict[str, Any]]:
-    for r in load(path):
+    for r in load_cached(path):
         if str(r.get('id') or '') == str(token_id or ''):
             return r
     return None
@@ -257,10 +204,7 @@ def find_by_id(path: Path, token_id: str) -> Optional[Dict[str, Any]]:
 def create_token(path: Path, name: str, owner: str = '',
                  now: Optional[int] = None,
                  secret: Optional[bytes] = None) -> tuple[Dict[str, Any], str]:
-    """Create a token record and return (record, plaintext). The plaintext is
-    never persisted; `owner` optionally links the token to a users.json
-    account id (None/'' = legacy anonymous token). With `secret`, the token
-    is derived from it (see derive_token) so its owner can view it again."""
+    """Create a token record and return (record, plaintext)."""
     nonce = secrets.token_hex(16) if secret else ''
     token = derive_token(secret, nonce) if secret else secrets.token_urlsafe(24)
     with _locked(path):
@@ -279,7 +223,7 @@ def create_token(path: Path, name: str, owner: str = '',
             rec['owner'] = str(owner)
         ids = {r.get('id') for r in records}
         base = rec['id']
-        while rec['id'] in ids:  # a single random suffix can collide too
+        while rec['id'] in ids:
             rec['id'] = f"{base}-{secrets.token_hex(3)}"
         records.append(rec)
         save(path, records)

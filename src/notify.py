@@ -1,18 +1,6 @@
 #!/usr/bin/env python3
 """Reminder emails for mango-share (quota / expiry), via one-mail.
 
-Transport: one-mail external API (`POST {base}/external/api/send_mail`,
-fields token/from_name/to_mail/to_name/subject/content/is_html) — the same
-channel mangoshare-account uses. Config via env:
-  ONE_MAIL_API_BASE   e.g. https://mail-api.example.com
-  ONE_MAIL_SEND_TOKEN address JWT of this service's sending address
-Unconfigured -> log transport (notify.log) so the reminder engine is
-testable and the operator sees what WOULD be sent before wiring the token.
-
-Reminders: active users whose account expires within REMIND_EXPIRY_DAYS or
-whose period usage crossed REMIND_QUOTA_PCT get one mail per kind per
-REMIND_COOLDOWN days (dedup state in notify_state.json).
-
 CLI: python3 notify.py check-reminders [--dry-run]
 """
 
@@ -22,7 +10,6 @@ import argparse
 import html
 import json
 import os
-import tempfile
 import sys
 import time
 import urllib.error
@@ -30,9 +17,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import users as us
-from state_backup import rotate_log_if_large, snapshot
 from share_constants import public_host, state_dir
+from state_backup import rotate_log_if_large, snapshot
+import store_io
+import users as us
 
 REMIND_EXPIRY_DAYS = 7
 REMIND_QUOTA_PCT = 85
@@ -42,14 +30,12 @@ STATE_FILE = 'notify_state.json'
 
 def state_file(env: Optional[Dict[str, str]] = None) -> Path:
     env = env or os.environ
-    base = state_dir(env)
-    return base / STATE_FILE
+    return state_dir(env) / STATE_FILE
 
 
 def _log_path(env: Optional[Dict[str, str]] = None) -> Path:
     env = env or os.environ
-    base = state_dir(env)
-    return base / 'notify.log'
+    return state_dir(env) / 'notify.log'
 
 
 def one_mail_configured(env: Optional[Dict[str, str]] = None) -> bool:
@@ -57,7 +43,7 @@ def one_mail_configured(env: Optional[Dict[str, str]] = None) -> bool:
     return bool(env.get('ONE_MAIL_API_BASE')) and bool(env.get('ONE_MAIL_SEND_TOKEN'))
 
 
-def send_mail(to: str, subject: str, html: str,
+def send_mail(to: str, subject: str, html_body: str,
               env: Optional[Dict[str, str]] = None) -> Tuple[bool, str]:
     """Send via one-mail; without a configured token, log the would-be mail
     instead and report False so callers keep the dedup state untouched."""
@@ -77,7 +63,7 @@ def send_mail(to: str, subject: str, html: str,
         'to_mail': to,
         'to_name': to.split('@', 1)[0],
         'subject': subject,
-        'content': html,
+        'content': html_body,
         'is_html': True,
     }).encode('utf-8')
     req = urllib.request.Request(
@@ -88,9 +74,6 @@ def send_mail(to: str, subject: str, html: str,
         with urllib.request.urlopen(req, timeout=15) as resp:
             entry['status'] = resp.status
             _append_log(entry, env)
-            # one-mail may answer 200 or 202 (accepted): any 2xx means the
-            # mail is on its way and must be recorded as sent, otherwise a
-            # persistent condition would re-send every cooldown window.
             return 200 <= resp.status < 300, f'status {resp.status}'
     except urllib.error.HTTPError as e:
         entry.update(status=e.code, detail=e.read(256).decode('utf-8', 'replace'))
@@ -104,12 +87,8 @@ def send_mail(to: str, subject: str, html: str,
 
 def _append_log(entry: Dict[str, Any], env: Optional[Dict[str, str]] = None) -> None:
     p = _log_path(env)
-    if not p.parent.exists():
-        return
-    with us.locked(p):
-        rotate_log_if_large(p)
-        with open(p, 'a', encoding='utf-8') as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + '\n')
+    store_io.append_jsonl_locked(
+        p, [json.dumps(entry, ensure_ascii=False)], rotate_fn=rotate_log_if_large)
 
 
 def _load_state(path: Path) -> Dict[str, int]:
@@ -122,23 +101,14 @@ def _load_state(path: Path) -> Dict[str, int]:
 
 def _save_state(path: Path, state: Dict[str, int]) -> None:
     snapshot(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        prefix='notify-state-', suffix='.tmp', dir=str(path.parent))
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            f.write(json.dumps(state, ensure_ascii=False, indent=2) + '\n')
-        os.chmod(tmp, 0o640)
-        try:
-            st = path.stat()
-            os.chown(tmp, st.st_uid, st.st_gid)
-        except OSError:
-            pass
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    store_io.atomic_write_text(
+        path,
+        json.dumps(state, ensure_ascii=False, indent=2) + '\n',
+        mode=0o640,
+        preserve_owner=True,
+        fsync=False,
+        prefix='notify-state-',
+    )
 
 
 def pending_reminders(records: List[Dict[str, Any]],
@@ -168,8 +138,6 @@ def check_reminders(path: Path, dry_run: bool = False,
     env = env or os.environ
     now = int(now or time.time())
     state_path = path.parent / STATE_FILE
-    # Serialize overlapping runs (cron + manual) under the state sidecar flock:
-    # the send-then-record sequence must be atomic or two runners double-send.
     with us.locked(state_path):
         state = _load_state(state_path)
         records = us.load(path)
@@ -184,7 +152,7 @@ def check_reminders(path: Path, dry_run: bool = False,
             if not email or '@' not in email:
                 skipped_noemail.append(key)
                 continue
-            body = _mail_body(rec, kind, now)
+            body = _mail_body(rec, kind, now, env=env)
             if dry_run:
                 sent.append({'key': key, 'dry': True})
                 continue
@@ -200,21 +168,21 @@ def check_reminders(path: Path, dry_run: bool = False,
             'unsent': skipped_noemail, 'dry_run': dry_run}
 
 
-def _mail_body(rec: Dict[str, Any], kind: str, now: int) -> str:
+def _mail_body(rec: Dict[str, Any], kind: str, now: int,
+               env: Optional[Dict[str, str]] = None) -> str:
     expire = int(rec.get('expire_ts') or 0)
     quota = int(rec.get('quota_bytes') or 0)
     used = int(rec.get('used_bytes') or 0)
-    rows = ''
     if kind == 'expiry':
         rows = (f'<p>你的订阅账号将于 <strong>{time.strftime("%Y-%m-%d", time.localtime(expire))}</strong> '
                 f'到期。到期后订阅将停止服务，如需续期请联系分享者。</p>')
     else:
         rows = (f'<p>本期流量已使用 <strong>{us.fmt_bytes(used)} / {us.fmt_bytes(quota)}</strong>。'
                 f'达到配额后订阅将暂停，下个周期自动恢复。</p>')
+    host = html.escape(public_host(env))
     return (f'<div style="font-family:sans-serif;max-width:560px">'
             f'<h2 style="color:#c2410c">mango-connect 订阅提醒</h2>{rows}'
-            f'<p>登录管理：<a href="{html.escape(public_host())}/login">'
-            f'{html.escape(public_host())}/login</a></p>'
+            f'<p>登录管理：<a href="{host}/login">{host}/login</a></p>'
             f'<p style="color:#888;font-size:12px">此为系统提醒，请勿回复。'
             f'账号：{html.escape(str(rec.get("username", "")))}</p></div>')
 

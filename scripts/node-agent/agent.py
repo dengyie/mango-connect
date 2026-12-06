@@ -74,12 +74,25 @@ _DRAIN_BACKOFF = {'failures': 0, 'next_at': 0.0}
 
 # ---------------------------------------------------------- wire format
 
+def _write_varint(value: int) -> bytes:
+    out = bytearray()
+    n = int(value)
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        if n:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            return bytes(out)
+
+
 def pack_query_stats(pattern: str = '', reset: bool = True) -> bytes:
     """QueryStats{pattern:string=1, reset:bool=2} -> protobuf bytes."""
     out = bytearray()
     if pattern:
         raw = pattern.encode('utf-8')
-        out += bytes([0x0A, len(raw)]) + raw
+        out += bytes([0x0A]) + _write_varint(len(raw)) + raw
     if reset:
         out += bytes([0x10, 0x01])
     return bytes(out)
@@ -113,9 +126,17 @@ def _parse_stat(buf: bytes) -> Tuple[str, int]:
             if field == 1:
                 name = chunk.decode('utf-8', 'replace')
         elif wire == 0:
-            value, pos = _read_varint(buf, pos)
+            v, pos = _read_varint(buf, pos)
             if field == 2:
-                pass
+                value = v
+        elif wire == 1:
+            if pos + 8 > len(buf):
+                raise ValueError('truncated fixed64')
+            pos += 8
+        elif wire == 5:
+            if pos + 4 > len(buf):
+                raise ValueError('truncated fixed32')
+            pos += 4
         else:
             raise ValueError(f'unsupported wire type {wire}')
     return name, value
@@ -304,7 +325,8 @@ def drain_pending(base: str, token: str, node: str,
     size = shard_size if shard_size is not None else _env_int(
         'AGENT_SHARD_SIZE', DEFAULT_SHARD_SIZE)
     summary: Dict[str, Any] = {'files': 0, 'sent': 0, 'failed': 0,
-                               'accepted': 0, 'http': [], 'error': ''}
+                               'accepted': 0, 'skipped': 0,
+                               'http': [], 'error': ''}
     for path in pending_files(state_dir):
         summary['files'] += 1
         data = load_pending(path)
@@ -329,6 +351,8 @@ def drain_pending(base: str, token: str, node: str,
                                      batch_id, size, meta=meta)
         if meta.get('status') is not None:
             summary['http'].append(meta['status'])
+        if meta.get('skipped'):
+            summary['skipped'] += int(meta['skipped'])
         if err:
             summary['failed'] += 1
             summary['error'] = err

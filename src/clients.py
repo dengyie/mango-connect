@@ -1,29 +1,18 @@
 #!/usr/bin/env python3
-"""Client software catalog + download-mirror manifest.
-
-One catalog feeds both sides:
-- scripts/client-mirror.py (runs next to the download site) picks the
-  assets below out of each project's latest GitHub release, mirrors them
-  byte-for-byte and publishes a manifest.json;
-- the /clients page renders the catalog, preferring mirror links from the
-  manifest and falling back to the GitHub release page per asset, so the
-  page is complete even when the mirror is down or not configured.
-
-Asset patterns are anchored regexes on the GitHub asset file name; each
-must match exactly one asset of a release (see `pick_assets`).
-"""
+"""Client software catalog + download-mirror manifest."""
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 import threading
 import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from urllib.parse import urlsplit
+
+import store_io
 
 PLATFORMS: Tuple[Tuple[str, str], ...] = (
     ('windows', 'Windows'),
@@ -33,7 +22,6 @@ PLATFORMS: Tuple[Tuple[str, str], ...] = (
     ('linux', 'Linux'),
 )
 
-# Subscription format each client consumes; drives the "导入方式" hint.
 FORMAT_HINT = {
     'clash': 'Clash YAML · 用户中心「一键导入」或粘贴订阅链接',
     'singbox': 'Sing-Box JSON · 用户中心「一键导入 Sing-Box」或下载 JSON',
@@ -48,10 +36,10 @@ SAFE_TAG = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$')
 
 @dataclass(frozen=True)
 class Asset:
-    id: str          # stable key inside an app, e.g. "windows-x64"
-    platform: str    # one of PLATFORMS
-    label: str       # human label, e.g. "x64 安装包"
-    pattern: str     # anchored regex on the release asset name
+    id: str
+    platform: str
+    label: str
+    pattern: str
 
 
 @dataclass(frozen=True)
@@ -61,7 +49,7 @@ class App:
     repo: str
     blurb: str
     fmt: str
-    recommended: Tuple[str, ...] = ()   # platforms where this is the pick
+    recommended: Tuple[str, ...] = ()
     assets: Tuple[Asset, ...] = ()
 
     @property
@@ -84,9 +72,6 @@ class StoreApp:
     recommended: bool = False
 
 
-# Version fragment inside asset names: dotted numbers plus an optional
-# numeric build suffix ("2.5.10-1"). Deliberately no letters, so variants
-# like "SFA-1.14.4-legacy-android-5-..." never satisfy a plain pattern.
 V = r'[0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?'
 
 CATALOG: Tuple[App, ...] = (
@@ -162,14 +147,9 @@ STORE_APPS: Tuple[StoreApp, ...] = (
 APPS_BY_KEY: Dict[str, App] = {a.key: a for a in CATALOG}
 
 
-# ---------------------------------------------------------------------------
-# Release asset selection (shared with the mirror script)
-# ---------------------------------------------------------------------------
 def pick_assets(app: App, release_assets: Sequence[Mapping[str, Any]]
                 ) -> Tuple[Dict[str, Mapping[str, Any]], List[str]]:
-    """Map catalog asset ids to GitHub release assets. Returns
-    (picked, problems): an id is picked only when its pattern matches
-    exactly one asset with a safe file name."""
+    """Map catalog asset ids to GitHub release assets."""
     picked: Dict[str, Mapping[str, Any]] = {}
     problems: List[str] = []
     for spec in app.assets:
@@ -185,17 +165,22 @@ def pick_assets(app: App, release_assets: Sequence[Mapping[str, Any]]
     return picked, problems
 
 
-# ---------------------------------------------------------------------------
-# Manifest (written by the mirror, read by the page)
-# ---------------------------------------------------------------------------
 _HEX64 = re.compile(r'^[0-9a-f]{64}$')
 
 
+def _safe_asset_url(url: str, prefix: str) -> bool:
+    if not url.startswith(prefix):
+        return False
+    if any(ch.isspace() or ord(ch) < 32 for ch in url):
+        return False
+    parts = urlsplit(url)
+    if parts.query or parts.fragment:
+        return False
+    return '..' not in parts.path.split('/')
+
+
 def sanitize_manifest(data: Any, base_url: str) -> Dict[str, Any]:
-    """Keep only well-formed entries of known apps/assets. Mirror URLs must
-    live under `base_url` and GitHub URLs under the app's own repo, so a
-    tampered manifest cannot inject links elsewhere (javascript:, phishing
-    hosts). Returns {'generated': float, 'apps': {key: {...}}}."""
+    """Keep only well-formed entries of known apps/assets."""
     out: Dict[str, Any] = {'generated': 0.0, 'apps': {}}
     if not isinstance(data, dict):
         return out
@@ -221,37 +206,31 @@ def sanitize_manifest(data: Any, base_url: str) -> Dict[str, Any]:
         for aid, a in (entry.get('assets') or {}).items():
             if aid not in known or not isinstance(a, dict):
                 continue
-            name, url, gh = str(a.get('name') or ''), str(a.get('url') or ''), str(a.get('github_url') or '')
-            sha, size = str(a.get('sha256') or ''), a.get('size')
-            if not (SAFE_NAME.match(name) and url.startswith(base) and gh.startswith(gh_prefix)
-                    and _HEX64.match(sha) and isinstance(size, int) and size > 0):
+            name = str(a.get('name') or '')
+            url = str(a.get('url') or '')
+            gh = str(a.get('github_url') or '')
+            sha = str(a.get('sha256') or '')
+            size = a.get('size')
+            if not (SAFE_NAME.match(name)
+                    and _safe_asset_url(url, base)
+                    and _safe_asset_url(gh, gh_prefix)
+                    and _HEX64.match(sha)
+                    and isinstance(size, int) and size > 0):
                 continue
             assets[aid] = {'name': name, 'url': url, 'github_url': gh,
                            'sha256': sha, 'size': size}
         published = str(entry.get('published') or '')[:10]
-        out['apps'][app.key] = {'tag': tag, 'version': tag.lstrip('vV'),
-                                'published': published if re.match(r'^\d{4}-\d{2}-\d{2}$', published) else '',
-                                'assets': assets}
+        out['apps'][app.key] = {
+            'tag': tag,
+            'version': tag.lstrip('vV'),
+            'published': published if re.match(r'^\d{4}-\d{2}-\d{2}$', published) else '',
+            'assets': assets,
+        }
     return out
 
 
-def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix='.clients-', suffix='.tmp', dir=str(path.parent))
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            f.write(text)
-        os.chmod(tmp, 0o640)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-
-
 class ManifestCache:
-    """Last good mirror manifest. Refreshed off the request path (server
-    worker thread); persisted so a restart serves mirror links before the
-    first fetch. An empty URL disables the mirror (GitHub links only)."""
+    """Last good mirror manifest, refreshed off the request path."""
 
     MAX_BYTES = 512 * 1024
 
@@ -303,15 +282,15 @@ class ManifestCache:
             self.last_error = ''
         if changed:
             try:
-                _atomic_write(self.cache_path, json.dumps(parsed, ensure_ascii=False) + '\n')
+                store_io.atomic_write_text(
+                    self.cache_path, json.dumps(clean, ensure_ascii=False) + '\n',
+                    mode=0o640, preserve_owner=True, fsync=False, prefix='.clients-')
             except OSError:
                 pass
         return True
 
 
 def detect_platform(user_agent: str) -> str:
-    """Best-effort phone platform from a User-Agent ('android' / 'ios' /
-    ''); only used to put the visitor's own platform first on the page."""
     ua = user_agent or ''
     if 'Android' in ua:
         return 'android'
@@ -329,8 +308,6 @@ def fmt_size(n: int) -> str:
 
 
 def platform_view(manifest: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    """Group the catalog by platform for rendering. Every catalog asset is
-    present; `mirror` is set only when the manifest carries it."""
     apps = manifest.get('apps') or {}
     out: List[Dict[str, Any]] = []
     for pkey, plabel in PLATFORMS:

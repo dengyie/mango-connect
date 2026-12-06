@@ -2,7 +2,7 @@
 
 import os
 from pathlib import Path
-from typing import Mapping, Optional
+from typing import Any, Mapping, Optional
 
 # Deployment layout: the code lives at <state>/src/*.py, so the state dir
 # defaults to this file's grandparent and the gateway artifacts dir to a
@@ -26,6 +26,15 @@ def public_host(env: Optional[Mapping[str, str]] = None) -> str:
     """Public base URL used in subscription links and emails (no trailing /)."""
     env = env or os.environ
     return (env.get('SHARE_PUBLIC_HOST') or DEFAULT_PUBLIC_HOST).rstrip('/')
+
+
+def yaml_load(data: Any) -> Any:
+    """Parse YAML using libyaml CSafeLoader when available (~10x faster on
+    large Clash exports), falling back cleanly to pure-Python SafeLoader."""
+    import yaml
+    loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+    return yaml.load(data, Loader=loader)
+
 
 RENDER_REV = '3'
 # The profile name clients display (profile-title header / config filename).

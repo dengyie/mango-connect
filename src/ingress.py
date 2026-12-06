@@ -18,6 +18,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from share_constants import state_dir
+import store_io
+
 try:  # imported as package (src.ingress) during tests
     from .users import _node_uuid
 except ImportError:  # imported top-level with src/ on sys.path
@@ -25,10 +28,8 @@ except ImportError:  # imported top-level with src/ on sys.path
 
 ENTRY_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 VALID_PROTOCOLS = {"vless_reality", "hysteria2"}
-PUBLIC_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # shape pre-check (see _canonical_base64url)
+PUBLIC_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 SHORT_ID_RE = re.compile(r"^[0-9a-fA-F]{0,16}$")
-# Bare host: only DNS-label characters or dotted IPv4; no scheme/port/path/query
-# fragment or IPv6 brackets (per manifest spec).
 HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
 
 
@@ -40,18 +41,13 @@ class BackboneConfig:
     share_backbone_api_base: str = "http://127.0.0.1:9100"
     share_backbone_token: str = ""
     share_backbone_pilot_users: List[str] = field(default_factory=list)
-    share_backbone_state_dir: Path = Path("/var/lib/mango-sub-share")
+    share_backbone_state_dir: Path = Path("backbone")
     share_backbone_ttl: int = 300
     share_backbone_timeout: float = 5.0
 
 
 def _env_number(env: Dict[str, str], key: str, default, cast, low, high):
-    """Parse a numeric env var defensively: a typo must not 500 every /sub.
-
-    ``ingress_pilot`` runs on the hot path of every subscription request, so
-    config parsing has to degrade to the default instead of raising. Out of
-    range values are clamped rather than trusted.
-    """
+    """Parse a numeric env var defensively without raising on /sub."""
     raw = env.get(key)
     if raw is None or str(raw).strip() == "":
         return default
@@ -59,7 +55,7 @@ def _env_number(env: Dict[str, str], key: str, default, cast, low, high):
         value = cast(str(raw).strip())
     except (TypeError, ValueError):
         return default
-    if isinstance(value, float) and value != value:  # NaN compares false both ways
+    if isinstance(value, float) and value != value:
         return default
     if value < low:
         return low
@@ -78,6 +74,8 @@ def load_config(env: Optional[Dict[str, str]] = None) -> BackboneConfig:
         for u in env.get("SHARE_BACKBONE_PILOT_USERS", "").split(",")
         if u.strip()
     ]
+    raw_state = env.get("SHARE_BACKBONE_STATE_DIR")
+    bstate = Path(raw_state) if raw_state else state_dir(env) / "backbone"
 
     return BackboneConfig(
         share_backbone_ingress=env.get("SHARE_BACKBONE_INGRESS") == "1",
@@ -85,8 +83,7 @@ def load_config(env: Optional[Dict[str, str]] = None) -> BackboneConfig:
             "SHARE_BACKBONE_API_BASE", "http://127.0.0.1:9100"),
         share_backbone_token=env.get("SHARE_BACKBONE_TOKEN", ""),
         share_backbone_pilot_users=pilots,
-        share_backbone_state_dir=Path(
-            env.get("SHARE_BACKBONE_STATE_DIR", "/var/lib/mango-sub-share")),
+        share_backbone_state_dir=bstate,
         share_backbone_ttl=_env_number(
             env, "SHARE_BACKBONE_TTL", 300, int, 30, 86400),
         share_backbone_timeout=_env_number(
@@ -95,7 +92,7 @@ def load_config(env: Optional[Dict[str, str]] = None) -> BackboneConfig:
 
 
 def manifest_digest(entries: List[Dict[str, Any]]) -> str:
-    """Canonical (sort_keys) sha256 over the entries, for cache identity/fingerprint."""
+    """Canonical (sort_keys) sha256 over the entries."""
     canonical = json.dumps(entries, sort_keys=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -129,7 +126,6 @@ def _validate_entry(entry: Any) -> bool:
         return False
     if protocol not in VALID_PROTOCOLS:
         return False
-    # True int, not bool, within port range.
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
         return False
     if not isinstance(server, str):
@@ -143,7 +139,6 @@ def _validate_entry(entry: Any) -> bool:
     if protocol == "vless_reality":
         if not _canonical_base64url(public_key):
             return False
-    # short_id: optional, but if present must be even-length hex <= 16.
     if short_id is not None:
         if not isinstance(short_id, str):
             return False
@@ -158,7 +153,7 @@ def _validate_entry(entry: Any) -> bool:
 def _read_cache(state_path: Path) -> Optional[Tuple[List[Dict[str, Any]], float]]:
     """Return (entries, fetched_at_epoch) from a valid cache file, else None."""
     try:
-        with open(state_path, "r") as f:
+        with open(state_path, "r", encoding="utf-8") as f:
             data = json.load(f)
         fetched_at = data.get("fetched_at")
         entries = data.get("entries")
@@ -178,10 +173,9 @@ def _write_cache(state_path: Path, entries: List[Dict[str, Any]], now_epoch: flo
         "entries": entries,
         "digest": manifest_digest(entries),
     }
-    tmp_path = state_path.with_suffix(".tmp")
-    with open(tmp_path, "w") as f:
-        json.dump(payload, f, indent=2)
-    os.replace(tmp_path, state_path)
+    store_io.atomic_write_text(
+        state_path, json.dumps(payload, indent=2),
+        mode=0o640, preserve_owner=True, fsync=False, prefix=".ingress-")
 
 
 def fetch_manifest(
@@ -190,12 +184,7 @@ def fetch_manifest(
     urlopen=None,
     json_loads=json.loads,
 ) -> Tuple[List[Dict[str, Any]], str, str]:
-    """Load the public manifest, with TTL cache and stale fallback.
-
-    Returns ``(entries, status, reason)`` where status is one of ``fresh``,
-    ``stale`` or ``unavailable``. Never raises; network/parse errors become
-    ``([], "unavailable", reason)``.
-    """
+    """Load the public manifest, with TTL cache and stale fallback."""
     if not cfg.share_backbone_ingress:
         return [], "unavailable", "feature_disabled"
 
@@ -211,7 +200,6 @@ def fetch_manifest(
     if cache is not None and current - cache[1] < cfg.share_backbone_ttl:
         return cache[0], "fresh", "cache_hit"
 
-    # Over TTL (or no cache): try to refresh.
     url = (f"{cfg.share_backbone_api_base}/v1/backbone/entries"
            "?service=backbone&limit=100")
     headers = {
@@ -224,11 +212,17 @@ def fetch_manifest(
             import urllib.request
 
             request = urllib.request.Request(url, headers=headers)
-            response = urllib.request.urlopen(request, timeout=cfg.share_backbone_timeout)
+            with urllib.request.urlopen(request, timeout=cfg.share_backbone_timeout) as response:
+                raw = response.read()
         else:
             response = urlopen(url, headers=headers, timeout=cfg.share_backbone_timeout)
+            try:
+                raw = response.read()
+            finally:
+                close_fn = getattr(response, "close", None)
+                if callable(close_fn):
+                    close_fn()
 
-        raw = response.read()
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8")
         parsed = json_loads(raw)
@@ -240,7 +234,7 @@ def fetch_manifest(
         try:
             _write_cache(state_path, valid, current)
         except Exception:
-            pass  # cache write failure must not lose a successful fetch
+            pass
 
         return valid, "fresh", "fetched"
     except Exception as exc:  # noqa: BLE001 - never propagate
@@ -277,12 +271,6 @@ def build_proxies(
         name = f"[入口] {region}-{entry_id}"
 
         if protocol == "vless_reality":
-            # Mihomo dialect: ``reality-opts`` + ``client-fingerprint`` (the
-            # same shape as every other vless-reality node in the pool render;
-            # ``reality:`` is the sing-box export spelling and is rejected by
-            # mihomo). Flow is left to server negotiation: the manifest carries
-            # no flow field, and a client-side xtls-rprx-vision hint breaks
-            # entry inbounds that do not expect it.
             reality_opts: Dict[str, str] = {"public-key": entry["public_key"]}
             short_id = entry.get("short_id")
             if short_id:

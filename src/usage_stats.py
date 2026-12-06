@@ -1,21 +1,14 @@
 """Per-user traffic breakdown for the dashboard / usage API.
 
 Sources: (1) traffic-ingest.log and its rotated siblings (append-only JSON
-lines written by add_usage: {"user","node","up","down","at"}), and since
-2026-11-30 (2) usage-daily.json — the durable per-day sink add_usage folds
-every batch into, which covers windows beyond the log family's ~32h
-retention (log days always win; the store only backfills uncovered days).
-The billing aggregate lives in users.json; this module answers "when" and
-"through which node" questions.
-
-Parsing cost is bounded: the log family is the live file plus the timestamped
-rotations kept by rotate_log_if_large (8MB x 3), re-parsed at most once per
-(mtime_ns, size) change of any member - the same cache pattern as the
-token/user read caches. A fresh install without the log returns an empty
-frame, never an error; a record with a damaged field is skipped, never fatal.
+lines written by add_usage: {"user","node","up","down","at"}), and (2)
+usage-daily.json — the durable per-day sink add_usage folds every batch into,
+which covers windows beyond the log family's ~32h retention (log days always
+win; the store only backfills uncovered days).
 """
 from __future__ import annotations
 
+import datetime
 import json
 import re
 import threading
@@ -24,20 +17,18 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List
 
-_CACHE_TTL = 2.0  # seconds; bounds re-parse frequency under stat races
-_MAX_WINDOW_DAYS = 90  # hard cap for any ?days= (UI offers 7/14/30/90)
-# add_usage stamps 'at' as int(time.time()); anything outside [0, 2100) is a
-# damaged record, and bucketing it would crash strftime on some platforms.
+import store_io
+
+_CACHE_TTL = 2.0
+_MAX_WINDOW_DAYS = 90
 _TS_MIN, _TS_MAX = 0, 4102444800
 
 _CACHE: Dict[str, Any] = {'key': None, 'frames': {}, 'at': 0.0}
 _CACHE_LOCK = threading.Lock()
+_DAILY_CACHE = store_io.MtimeCache()
 
 
 def clamp_days(days: Any, default: int = 14) -> int:
-    """Coerce any query-string value to a sane window: non-numeric falls
-    back to the default instead of crashing; the window is bounded to
-    [1, _MAX_WINDOW_DAYS]."""
     try:
         d = int(str(days).strip() or default)
     except (TypeError, ValueError):
@@ -50,14 +41,7 @@ def _day(ts: int) -> str:
 
 
 def _log_family(path: Path) -> List[Path]:
-    """Live log + its rotated siblings, oldest first.
-
-    rotate_log_if_large renames traffic-ingest.log ->
-    traffic-ingest.log.<YYYYmmdd-HHMMSS> and keeps LOG_KEEP of those, so the
-    history is every sibling matching that exact timestamp shape (not the
-    .lock sidecar or .tmp scratch files). Sorting by name sorts by
-    timestamp; the live file sorts last, keeping records in append order.
-    """
+    """Live log + its rotated siblings, oldest first, live file last."""
     live = Path(path)
     fam = {live}
     try:
@@ -66,12 +50,10 @@ def _log_family(path: Path) -> List[Path]:
                    if p.is_file() and pat.match(p.name))
     except OSError:
         pass
-    return sorted(fam, key=lambda p: p.name)
+    return sorted(fam, key=lambda p: (p == live, p.name))
 
 
 def _parse_log(path: Path) -> List[dict]:
-    """All well-formed report lines; malformed lines are skipped (audit
-    log must stay readable even if a writer crashed mid-line)."""
     try:
         raw = path.read_text(encoding='utf-8', errors='replace')
     except OSError:
@@ -91,16 +73,6 @@ def _parse_log(path: Path) -> List[dict]:
 
 
 def _load_frames(paths: List[Path]) -> Dict[str, dict]:
-    """{username(lower): {daily: {day: [up, down]},
-                          by_node: {'day|node': [up, down]}}}
-
-    by_node is keyed "day|node" so per-node totals can be sliced to any
-    date window later (an all-time number would overstate 7/14/30d views).
-    Memoised on the family's ((path, mtime_ns, size)...) tuple: invalidated
-    whenever any member is appended, rotated in/out or deleted. Rotation
-    renames the live file aside and creates a fresh one, which changes both
-    the family membership and the live file's stats in one step.
-    """
     stat_key = []
     for p in paths:
         try:
@@ -145,12 +117,7 @@ def _load_frames(paths: List[Path]) -> Dict[str, dict]:
     return frames
 
 
-def _load_daily_store(path: Path) -> Dict[str, Dict[str, List[int]]]:
-    """usage-daily.json ({day: {user: [up, down]}}) — durable per-day totals
-    written by users.add_usage. Missing/damaged file reads as empty; days
-    are only merged where the log family has no coverage, so a store that
-    overlaps recent log days can never double-count."""
-    daily_path = path.parent / 'usage-daily.json'
+def _parse_daily_store(daily_path: Path) -> Dict[str, Dict[str, List[int]]]:
     try:
         raw = json.loads(daily_path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
@@ -171,25 +138,21 @@ def _load_daily_store(path: Path) -> Dict[str, Dict[str, List[int]]]:
     return out
 
 
+def _load_daily_store(path: Path) -> Dict[str, Dict[str, List[int]]]:
+    daily_path = path.parent / 'usage-daily.json'
+    return _DAILY_CACHE.get_or_load(daily_path, _parse_daily_store, default=dict)
+
+
 def usage_detail(path: Path, username: str, days: int = 14,
                  now: int | None = None) -> Dict[str, Any]:
-    """Daily + per-node breakdown for one user over the last `days` days.
-
-    Returns {'daily': [{'date','up','down'}...] (oldest first, zero-filled),
-             'by_node': [{'node','up','down'}...] (busiest first, restricted
-             to the same window), 'total': {'up','down'},
-             'days': <clamped window>}. Bytes only; no credential material.
-    """
+    """Daily + per-node breakdown for one user over the last `days` days."""
     now = int(now or time.time())
     days = clamp_days(days)
-    day_keys = [_day(now - 86400 * i) for i in range(days - 1, -1, -1)]
+    base_day = datetime.date.fromtimestamp(now)
+    day_keys = [(base_day - datetime.timedelta(days=i)).isoformat()
+                for i in range(days - 1, -1, -1)]
     window = set(day_keys)
     fr = _load_frames(_log_family(path)).get(username.strip().lower())
-    # Durable backfill: usage-daily.json covers every day since the sink
-    # shipped, the log family only ~32h. Merge rule = prefer the log frame,
-    # fall back to the daily store only for days the log family cannot
-    # cover (older than its earliest day, or no frames at all) — overlap
-    # days present in both sources are never summed, so no double counting.
     daily_store = _load_daily_store(path)
     log_days = set(fr['daily']) if fr else set()
     earliest_log_day = min(log_days) if log_days else None
@@ -200,7 +163,6 @@ def usage_detail(path: Path, username: str, days: int = 14,
         if fr and k in fr['daily']:
             up, down = fr['daily'][k]
         else:
-            # store schema: {day: {user: [up, down]}}
             pair = daily_store.get(k, {}).get(user_key)
             covered = (not log_days
                        or (earliest_log_day is not None and k < earliest_log_day))

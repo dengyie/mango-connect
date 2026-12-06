@@ -73,7 +73,7 @@ deploy() {
   log "compile check with $PYTHON"
   PYTHONDONTWRITEBYTECODE=1 "$PYTHON" -c '
 import ast, pathlib, sys
-for p in sorted(pathlib.Path(sys.argv[1]).glob("*.py")):
+for p in sorted(pathlib.Path(sys.argv[1]).rglob("*.py")):
     ast.parse(p.read_text(encoding="utf-8"), str(p))
 ' "$work/new/src" || die "release does not parse"
   # Import the whole module graph from the STAGED tree with the production
@@ -81,8 +81,11 @@ for p in sorted(pathlib.Path(sys.argv[1]).glob("*.py")):
   # not after the restart.
   ( cd "$work/new/src" && SHARE_STATE_DIR="$STATE" PYTHONDONTWRITEBYTECODE=1 "$PYTHON" -c '
 import sys; sys.path.insert(0, ".")
-for m in ("share_constants", "state_backup", "users", "tokens", "notify",
-          "format_converters", "render_public", "node_pool", "clients", "sync_exclude", "pages", "server"):
+for m in ("share_constants", "store_io", "state_backup", "auth", "users_cli",
+          "users", "tokens", "notify", "usage_stats", "relay_usage",
+          "format_converters", "render_rules", "render_public", "ingress",
+          "node_pool", "clients", "sync_exclude", "gateway_probe",
+          "share_state", "pages", "server"):
     __import__(m)
 ' ) || die "release does not import"
 
@@ -113,9 +116,10 @@ for m in ("share_constants", "state_backup", "users", "tokens", "notify",
       done
     done
     if [[ -d $from/src ]]; then
-      for f in "$STATE"/src/*.py; do
-        [[ -f $from/src/$(basename "$f") ]] || rm -f "$f"
+      (cd "$STATE/src" && find . -type f -name '*.py') | while read -r f; do
+        [[ -f $from/src/$f ]] || rm -f "$STATE/src/$f"
       done
+      find "$STATE/src" -type d -empty -delete 2>/dev/null || true
     fi
     chown -R root:"$SERVICE_USER" "$STATE/src" "$STATE/assets"
     find "$STATE/src" "$STATE/assets" -type f -exec chmod 0644 {} +
@@ -135,7 +139,7 @@ for m in ("share_constants", "state_backup", "users", "tokens", "notify",
   rollback() {
     log "$1 - rolling back to $backup"
     supervisorctl tail "$PROGRAM" stderr 2>/dev/null | tail -20 || tail -20 "$STATE/logs/mango-share.log" || true
-    rm -f "$STATE"/src/*.py
+    find "$STATE/src" -type f -name '*.py' -delete 2>/dev/null || true
     install_tree "$backup" || log "restoring backup files failed"
     if restart_and_wait; then
       log "rollback healthy"

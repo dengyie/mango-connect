@@ -468,8 +468,8 @@ class TokenTests(unittest.TestCase):
         # Regression: root-run CLI (chown to uid 0) must not leave the store
         # unreadable for the unprivileged service user after atomic replace.
         import os
+        tk.save(self.tf, [{'id': 'x', 'token_sha256': 'a'}])
         if os.geteuid() != 0:  # chown to another uid requires root; emulate core logic
-            tk.save(self.tf, [{'id': 'x', 'token_sha256': 'a'}])
             # simulate: file owned by someone else, save() again — no crash
             tk.save(self.tf, [])
             self.assertTrue(self.tf.exists())
@@ -1914,10 +1914,16 @@ class AccountHttpTests(AccountHarness):
         import subprocess, tempfile
         for sc in scripts:
             f = tempfile.NamedTemporaryFile('w', suffix='.js', delete=False)
-            f.write(sc)
-            f.close()
-            r = subprocess.run(['node', '--check', f.name], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, f'inline JS broken: {r.stderr[:200]}')
+            try:
+                f.write(sc)
+                f.close()
+                r = subprocess.run(['node', '--check', f.name], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, f'inline JS broken: {r.stderr[:200]}')
+            finally:
+                try:
+                    os.unlink(f.name)
+                except OSError:
+                    pass
 
     def test_landing_role_aware(self):
         # anonymous: 登录 CTA, no user-center entry
@@ -2351,10 +2357,6 @@ class PerUserYamlTests(AccountHarness):
         self.assertEqual(status, 200)
         self.assertIn('DEMO-UUID-1234', body.decode())
         self.assertEqual(headers.get('profile-title'), 'mango-connect')
-
-
-if __name__ == '__main__':
-    unittest.main(verbosity=2)
 
 
 class Review7Tests(AccountHarness):
@@ -3468,6 +3470,7 @@ class RelayUsageTests(unittest.TestCase):
                   'metadata': {'inboundName': 'MANGO-RELAY',
                                'inboundUser': 'alice'}}]
         old = relay_usage.controller_connections
+        old_post = relay_usage.post_ingest
         relay_usage.controller_connections = lambda *a, **k: conns
         relay_usage.post_ingest = lambda *a, **k: {'ok': True}
         try:
@@ -3478,6 +3481,7 @@ class RelayUsageTests(unittest.TestCase):
             self.assertFalse(relay_usage.run_once(cfg))
         finally:
             relay_usage.controller_connections = old
+            relay_usage.post_ingest = old_post
 
     def test_config_from_env_requires_secret_and_token_paths(self):
         import relay_usage
@@ -3808,3 +3812,7 @@ class SubscriberRelayRenderTests(unittest.TestCase):
         self.assertIn('[自建] 🇺🇸VLESS-AWS-Oregon-Reality', got)  # mesh IP server
         self.assertIn('[自建] 🇺🇸PIGEONW-家宽-01', got)      # dials mesh IP
         self.assertNotIn('[自建] 🇺🇸AnyTLS-googlevps', got)  # public, stays
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
