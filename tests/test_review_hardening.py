@@ -473,14 +473,18 @@ class ReviewHardeningHttpTests(_HttpHarness):
         t = threading.Thread(target=bsrv.serve_forever, daemon=True)
         t.start()
         try:
-            with urllib.request.urlopen(f'http://127.0.0.1:{bport}/health', timeout=5) as resp:
+            req1 = urllib.request.Request(f'http://127.0.0.1:{bport}/health', headers={'Connection': 'close'})
+            with urllib.request.urlopen(req1, timeout=5) as resp:
                 self.assertEqual(resp.status, 200)
                 self.assertTrue(json.loads(resp.read())['per_user_yaml'])
 
             # Exhaust all 4 semaphore permits -> extra request immediately receives HTTP 503
-            for _ in range(4):
-                self.assertTrue(bsrv._sem.acquire(blocking=False))
+            acquired = 0
             try:
+                for _ in range(4):
+                    ok = bsrv._sem.acquire(timeout=2.0)
+                    self.assertTrue(ok)
+                    acquired += 1
                 import socket
                 with socket.create_connection(('127.0.0.1', bport), timeout=5) as s:
                     s.sendall(b'GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n')
@@ -488,10 +492,11 @@ class ReviewHardeningHttpTests(_HttpHarness):
                 self.assertIn(b'503 Service Unavailable', raw.splitlines()[0])
                 self.assertIn(b'{"error":"server busy"}', raw)
             finally:
-                for _ in range(4):
+                for _ in range(acquired):
                     bsrv._sem.release()
 
-            with urllib.request.urlopen(f'http://127.0.0.1:{bport}/health', timeout=5) as resp2:
+            req2 = urllib.request.Request(f'http://127.0.0.1:{bport}/health', headers={'Connection': 'close'})
+            with urllib.request.urlopen(req2, timeout=5) as resp2:
                 self.assertEqual(resp2.status, 200)
         finally:
             bsrv.shutdown()
