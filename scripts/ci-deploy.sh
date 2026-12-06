@@ -142,9 +142,10 @@ for m in ("share_constants", "store_io", "state_backup", "auth", "users_cli",
       find "$STATE/src" -mindepth 1 -type d -empty -delete 2>/dev/null || true
     fi
     find "$STATE/scripts" "$STATE/assets" -type f -name '*.ci-new' -delete 2>/dev/null || true
-    chown -R root:"$SERVICE_USER" "$STATE/src" "$STATE/assets"
-    find "$STATE/src" "$STATE/assets" -type d -exec chmod 0755 {} +
+    chown -R root:"$SERVICE_USER" "$STATE/src" "$STATE/assets" "$STATE/scripts"
+    find "$STATE/src" "$STATE/assets" "$STATE/scripts" -type d -exec chmod 0755 {} +
     find "$STATE/src" "$STATE/assets" -type f -exec chmod 0644 {} +
+    find "$STATE/scripts" -type f ! -name '*.sh' -exec chmod 0644 {} +
     find "$STATE/scripts" -type f -name '*.sh' -exec chmod 0755 {} +
   }
 
@@ -181,6 +182,15 @@ for m in ("share_constants", "store_io", "state_backup", "auth", "users_cli",
     supervisorctl tail "$PROGRAM" stderr 2>/dev/null | tail -20 || tail -20 "$STATE/logs/mango-share.log" || true
     find "$STATE/src" \( -name '*.py' -o -name '*.pyc' -o -name '*.ci-new' \) -type f -delete 2>/dev/null || true
     find "$STATE/src" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+    local d
+    for d in scripts assets/brand; do
+      if [[ -d $STATE/$d ]]; then
+        while IFS= read -r f; do
+          [[ -f $backup/$d/$f ]] || rm -f "$STATE/$d/$f"
+        done < <(cd "$STATE/$d" && find . -type f)
+        find "$STATE/$d" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+      fi
+    done
     install_tree "$backup" || log "restoring backup files failed"
     if restart_and_wait; then
       log "rollback healthy"

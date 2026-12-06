@@ -246,6 +246,12 @@ def fetch_manifest(
 
         return valid, "fresh", "fetched"
     except Exception as exc:  # noqa: BLE001 - never propagate
+        close_fn = getattr(exc, "close", None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception:
+                pass
         if cache is not None and current - cache[1] < 2 * cfg.share_backbone_ttl:
             return cache[0], "stale", "refresh_failed_using_stale_cache"
         return [], "unavailable", f"error:{type(exc).__name__}"

@@ -185,7 +185,8 @@ class AdminRoutesMixin:
             self._send(403, b'{"error":"csrf validation failed"}')
             return
         action = self._field(form, 'action')
-        value = self._field(form, 'value').strip()
+        raw_value = self._field(form, 'value')
+        value = raw_value.strip()
         try:
             records = users.load_cached(users.users_file())
             target = users.find_by_id(records, uid)
@@ -214,7 +215,7 @@ class AdminRoutesMixin:
                             target=target['username'], value=days)
                 self._redirect('/admin?msg=' + quote(f'[{target["username"]}] 到期时间已更新'))
             elif action == 'reset-password':
-                users.set_password(users.users_file(), uid, value)
+                users.set_password(users.users_file(), uid, raw_value)
                 self._audit(admin['username'], 'user.reset-password',
                             target=target['username'])
                 self._redirect('/admin?msg=' + quote(f'[{target["username"]}] 密码已重置，该用户登录已全部失效'))

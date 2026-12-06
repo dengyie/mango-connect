@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import html
+import itertools
 import json
 import time
 from typing import Any, Dict, List, Tuple
@@ -17,6 +18,7 @@ from ui.styles import _CSS
 
 VISIBLE_BRAND = 'mango-connect'
 _BRAND_MARK = '/brand/mango-connect-mark.png'
+_QR_SEQ = itertools.count(1)
 
 
 def public_host() -> str:
@@ -107,15 +109,15 @@ def _deep_link_map(url: str) -> Dict[str, str]:
     enc = quote(url, safe='')
     surge = quote(_with_fmt(url, 'surge'), safe='')
     singbox = quote(_with_fmt(url, 'singbox'), safe='')
-    qx = 'quantumult-x:///update-remote-profile?remote-resource=' + quote(
+    qx = 'quantumult-x:///add-resource?remote-resource=' + quote(
         json.dumps({'server_remote': [f'{_with_fmt(url, "qx")}, tag={VISIBLE_BRAND}']},
                    separators=(',', ':'), ensure_ascii=False), safe='')
-    rocket = base64.urlsafe_b64encode(url.encode('utf-8')).decode('ascii').rstrip('=')
+    rocket = base64.b64encode(url.encode('utf-8')).decode('ascii')
     return {
         'clash': f'clash://install-config?url={enc}',
         'singbox': f'sing-box://import-remote-profile?url={singbox}#{quote(VISIBLE_BRAND)}',
         'stash': f'stash://install-config?url={enc}',
-        'shadowrocket': f'sub://{rocket}',
+        'shadowrocket': f'sub://{rocket}#{quote(VISIBLE_BRAND)}',
         'surge': f'surge:///install-config?url={surge}',
         'qx': qx,
     }
@@ -144,12 +146,13 @@ def _qr_targets(url: str) -> List[Tuple[str, str, str, str]]:
     """Scannable QR payloads: generic URL first, followed by client deep links."""
     links = _deep_link_map(url)
     return [
-        ('raw', '通用订阅', url, '适合 Clash / FlClash / Mihomo / Stash / v2rayNG 等客户端内扫码导入'),
+        ('raw', '通用订阅', url, '适合 Clash / FlClash / Mihomo / Stash 等客户端内扫码导入'),
         ('shadowrocket', 'Shadowrocket', links['shadowrocket'], '小火箭内扫码或相机直达订阅导入'),
         ('clash', 'Clash 唤起', links['clash'], '手机系统相机扫码直接唤起 Clash / Stash / Mihomo'),
         ('singbox', 'Sing-Box', links['singbox'], 'Sing-Box 客户端或相机扫码导入（JSON 格式）'),
         ('surge', 'Surge', links['surge'], 'Surge 客户端或相机扫码导入（CONF 格式）'),
         ('qx', 'Quantumult X', links['qx'], 'Quantumult X 扫码导入远程配置'),
+        ('uri', 'v2rayNG', _with_fmt(url, 'uri'), 'v2rayNG / v2rayN 扫码导入（URI 列表，不含中继链节点）'),
     ]
 
 
@@ -157,6 +160,7 @@ def _qr_import_block(url: str) -> str:
     """Render tabbed inline SVG QR code block for importing a subscription URL."""
     if not url:
         return ''
+    uid = f'qr-{next(_QR_SEQ)}'
     tabs: List[str] = []
     panels: List[str] = []
     first_desc = ''
@@ -170,14 +174,19 @@ def _qr_import_block(url: str) -> str:
             first_desc = desc
         active_cls = 'chip is-active' if idx == 0 else 'chip'
         sel = 'true' if idx == 0 else 'false'
+        tabindex = '0' if idx == 0 else '-1'
         hidden_attr = '' if idx == 0 else ' hidden'
+        tid = f'{uid}-t-{key}'
+        pid = f'{uid}-p-{key}'
         tabs.append(
-            f'<button type="button" class="{active_cls}" role="tab" '
-            f'aria-selected="{sel}" data-qr-tab="{key}" '
-            f'data-qr-desc="{_esc(desc)}">{_esc(label)}</button>'
+            f'<button type="button" id="{tid}" class="{active_cls}" role="tab" '
+            f'aria-selected="{sel}" aria-controls="{pid}" tabindex="{tabindex}" '
+            f'data-qr-tab="{key}" data-qr-desc="{_esc(desc)}" '
+            f'data-qr-payload="{_esc(payload)}">{_esc(label)}</button>'
         )
         panels.append(
-            f'<div class="qr-panel" role="tabpanel" data-qr-panel="{key}"{hidden_attr}>'
+            f'<div id="{pid}" class="qr-panel" role="tabpanel" '
+            f'aria-labelledby="{tid}" tabindex="0" data-qr-panel="{key}"{hidden_attr}>'
             f'{svg}</div>'
         )
     if not tabs:
@@ -187,7 +196,10 @@ def _qr_import_block(url: str) -> str:
         f'<div class="qr-head"><p class="section-title">{icon("qrcode", 14)}扫码导入订阅</p></div>'
         f'<div class="chip-row qr-tabs" role="tablist" aria-label="选择扫码导入格式">{"".join(tabs)}</div>'
         f'<div class="qr-stage"><div class="qr-frame">{"".join(panels)}</div>'
-        f'<p class="faint qr-caption" data-qr-caption>{_esc(first_desc)}</p></div>'
+        f'<p class="faint qr-caption" data-qr-caption>{_esc(first_desc)}</p>'
+        f'<div class="qr-actions"><button type="button" class="btn btn-sm" data-qr-copy '
+        f'data-copy-toast="扫码链接已复制">{icon("copy", 13)}<span class="btn-label">复制当前链接</span></button></div>'
+        '</div>'
         '</div>'
     )
 

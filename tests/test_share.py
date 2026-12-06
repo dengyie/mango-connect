@@ -758,6 +758,7 @@ class ConverterFidelityTests(unittest.TestCase):
         obs = {o['tag']: o for o in cfg['outbounds']}
         self.assertEqual(obs['hy']['tls'], {'enabled': True, 'server_name': 'h.example',
                                             'insecure': True, 'alpn': ['h3']})
+        self.assertNotIn('server_port', obs['hy'])
         self.assertEqual(obs['hy']['server_ports'], ['20000:30000'])
         self.assertEqual(obs['tu']['tls']['server_name'], 't.example')
         self.assertNotIn('alpn', obs['tu'])  # alpn belongs to the tls block
@@ -2594,9 +2595,11 @@ class Review8Tests(AccountHarness):
         url = 'https://x.example/sub/export?u=1&e=2&k=3&s=4'
         links = dict(pages._client_links(url))
         self.assertIn(quote_plain(url + '&fmt=surge'), links['Surge'])
+        self.assertTrue(links['Quantumult X'].startswith('quantumult-x:///add-resource?'))
         self.assertIn('fmt=qx', unquote(links['Quantumult X']))
-        rocket = links['Shadowrocket'].removeprefix('sub://')
-        self.assertEqual(base64.urlsafe_b64decode(rocket + '=' * (-len(rocket) % 4)).decode(), url)
+        rocket, remark = links['Shadowrocket'].removeprefix('sub://').split('#', 1)
+        self.assertEqual(base64.b64decode(rocket).decode(), url)
+        self.assertEqual(unquote(remark), pages.VISIBLE_BRAND)
         self.assertNotIn('fmt=', unquote(links['Clash / Mihomo']))
         self.assertTrue(links['Sing-Box'].startswith('sing-box://import-remote-profile?url='))
         self.assertIn(quote_plain(url + '&fmt=singbox'), links['Sing-Box'])

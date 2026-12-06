@@ -20,7 +20,7 @@ _CLIENTS = ('Clash / Mihomo', 'Sing-Box', 'Shadowrocket', 'Stash', 'Surge', 'Qua
 
 _DOC_SECTIONS: Sequence[Tuple[str, str, Sequence[Tuple[str, str]]]] = (
     ('formats', '订阅端点与格式', (
-        ('GET /sub/<token>', 'Clash / Mihomo YAML（默认）。全部节点与规则为网关客户端导出的字节级镜像。'),
+        ('GET /sub/<token>', 'Clash / Mihomo YAML（默认）。full 模式无剔除时为网关客户端导出的字节级镜像，whitelist 或中继模式按策略裁剪。'),
         ('GET /sub/<token>?fmt=singbox', 'Sing-Box JSON（1.12+ 新版 schema：策略组、中继链 detour、规则集全量转换；vless/vmess/trojan/ss/anytls/tuic/hysteria2/http/socks5，mieru 无对应自动省略）。'),
         ('GET /sub/<token>?fmt=surge', 'Surge CONF（托管配置，策略组/中继 underlying-proxy/规则全量转换；ss/vmess/trojan/http/socks5/tuic/hysteria2，vless/anytls/mieru 无 Surge 对应自动省略）。'),
         ('GET /sub/<token>?fmt=qx', 'Quantumult X（server_local + 策略组 + filter_local 规则；ss/vmess/trojan/http/socks5，中继链与 reality 节点省略）。'),
@@ -28,8 +28,8 @@ _DOC_SECTIONS: Sequence[Tuple[str, str, Sequence[Tuple[str, str]]]] = (
     )),
     ('auth', '导出认证模型', (
         ('下载 /sub/download', '登录会话直接导出 yml/JSON，不需要订阅链接，文件名带用户名。'),
-        ('签名导出 /sub/export?u&e&k&s', '客户端 App 无法登录——使用 HMAC(secret.key, export:uid:exp:token_id) 签名链接，30 天窗口且每次登录自动续期；重置订阅链接换 token_id 即全废，深链泄露可即时吊销。'),
-        ('token /sub/<token>', '长期订阅凭据：SHA-256 存储、show-once 展示、重置即失效。'),
+        ('签名导出 /sub/export?u&e&k&s', '用于兼容旧版令牌或按需签名导出——使用 HMAC(secret.key, export:uid:exp:token_id) 签名链接（自生成起 30 天有效）；重置订阅链接换 token_id 即全废，深链泄露可即时吊销。'),
+        ('token /sub/<token>', '长期订阅凭据：支持在用户中心随时查看、复制与扫码导入（旧版随机令牌仅展示一次），重置即失效。'),
     )),
     ('align', '对齐机制（与 3x-ui）', (
         ('字节镜像', 'full 模式 /sub 输出 = gateway 客户端导出逐字节复制（mixed-port/tun/dns 与站长自用一致）；仅在节点池有死亡节点时去掉这些节点及其策略组成员。'),

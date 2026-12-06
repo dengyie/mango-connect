@@ -32,6 +32,7 @@ import sys
 import tempfile
 import time
 import traceback
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -112,6 +113,8 @@ def download(url: str, dest: Path, size: int, digest: str, attempts: int = 3) ->
             os.replace(part, dest)
             return hexd
         except Exception as e:  # noqa: BLE001 - retried, then re-raised
+            if isinstance(e, urllib.error.HTTPError):
+                e.close()
             last = e
             part.unlink(missing_ok=True)
             log(f'  retry {attempt}/{attempts} {dest.name}: {type(e).__name__}: {e}')
@@ -232,6 +235,8 @@ def run_once(root: Path, base_url: str, keep: int, only: Optional[set], dry_run:
             apps[app.key] = entry
             log(f'{app.key}: {entry["tag"]} {len(entry["assets"])}/{len(app.assets)} assets')
         except Exception as e:  # noqa: BLE001 - one app never blocks the rest
+            if isinstance(e, urllib.error.HTTPError):
+                e.close()
             failures += 1
             log(f'{app.key}: FAILED {type(e).__name__}: {e} (keeping previous entry)')
             if prev:

@@ -276,6 +276,8 @@ class ManifestCache:
             if not clean['apps']:
                 raise ValueError('manifest has no usable apps')
         except Exception as e:  # noqa: BLE001 - keep serving the last good copy
+            if isinstance(e, urllib.error.HTTPError):
+                e.close()
             with self.lock:
                 self.last_error = f'{type(e).__name__}: {e}'[:200]
             return False

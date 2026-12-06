@@ -53,13 +53,24 @@ class MemberRoutesMixin:
                 raise KeyError(f'user not found: {user.get("id")}')
             tokens_path = token_store.token_file()
             old_id = str(target.get('token_id') or '')
-            if old_id:
-                token_store.revoke_by_id(tokens_path, old_id)
             rec, plaintext = token_store.create_token(
                 tokens_path, target['username'], owner=str(target['id']),
                 secret=users.load_secret())
-            target['token_id'] = rec['id']
-            users.save(users.users_file(), records)
+            try:
+                target['token_id'] = rec['id']
+                users.save(users.users_file(), records)
+            except Exception:
+                try:
+                    token_store.revoke_by_id(tokens_path, rec['id'])
+                except Exception:
+                    pass
+                raise
+            if old_id:
+                try:
+                    token_store.revoke_by_id(tokens_path, old_id)
+                except Exception as exc:
+                    sys.stderr.write('mango-share WARN old token revoke failed for %s: %r\n'
+                                     % (target['username'], exc))
         self._audit(actor or user['username'], 'token.regen', target=user['username'])
         return plaintext
 

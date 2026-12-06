@@ -34,6 +34,21 @@ from .common import (
     prune_relay_cycles,
 )
 
+_DURATION_RE = re.compile(r'^(\d+)(ms|s|m|h)$', re.IGNORECASE)
+
+
+def _duration_str(val: Any, default: str = '30s') -> str:
+    if isinstance(val, bool) or val is None:
+        return default
+    if isinstance(val, int):
+        return f'{val}s' if val > 0 else default
+    s = str(val).strip()
+    m = _DURATION_RE.match(s)
+    if m and int(m.group(1)) > 0:
+        return f'{int(m.group(1))}{m.group(2).lower()}'
+    n = _mbps(val)
+    return f'{n}s' if n else default
+
 
 def _tls_from_proxy(p: Dict[str, Any], sni_fallback: str = '') -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Map clash tls/transport fields -> (sing-box tls object, transport)."""
@@ -162,9 +177,10 @@ def _singbox_outbound(p: Dict[str, Any]) -> Dict[str, Any]:
         base.update(type='hysteria2', password=_s(p.get('password') or p.get('auth')))
         hops = _hop_ports(p)
         if hops:
+            base.pop('server_port', None)
             base['server_ports'] = [h.replace('-', ':') if '-' in h else f'{h}:{h}' for h in hops]
             if p.get('hop-interval'):
-                base['hop_interval'] = f'{_mbps(p["hop-interval"]) or 30}s'
+                base['hop_interval'] = _duration_str(p['hop-interval'])
         if p.get('obfs'):
             base['obfs'] = {'type': _s(p['obfs']), 'password': _s(p.get('obfs-password'))}
         if _mbps(p.get('up')):

@@ -301,7 +301,6 @@ def _make_room_locked(table: Dict[str, List[int]], now: int, cap: int) -> None:
 def clear_login_fails(ip: str, username: str) -> None:
     with _login_lock:
         _login_fails.pop(_fail_key(ip, username), None)
-        _ip_fails.pop(str(ip or ''), None)
 
 
 def reset_login_guard() -> None:

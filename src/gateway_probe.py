@@ -124,6 +124,8 @@ def gateway_managed(now: Optional[float] = None, *,
         with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read().decode('utf-8', 'replace'))
     except Exception as e:
+        if isinstance(e, urllib.error.HTTPError):
+            e.close()
         # detail to the log only: exception text can carry the controller URL
         sys.stderr.write(f'mango-share gateway fetch failed: {e!r}\n')
         return None

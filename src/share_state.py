@@ -224,8 +224,7 @@ class ShareState:
                 user_creds = user.get('credentials') or {}
                 provisioned = (
                     self.ingress_pilot(user)
-                    or (render_public.SUBSCRIBER_RELAY
-                        and bool((user_creds.get(render_public.SUBSCRIBER_RELAY_CRED_KEY) or {}).get('uuid')))
+                    or render_public.SUBSCRIBER_RELAY
                     or (bool(cred_map) and any(
                         isinstance(m, dict) and str(m.get('key')) in user_creds
                         for m in cred_map)))
@@ -249,12 +248,26 @@ class ShareState:
         snap = self.pool.snapshot()
         export_list = gateway_probe.export_nodes(self.paths['source'])
         hidden: set[str] = set()
+        allowed: Optional[set[str]] = None
+        prefixes: tuple[str, ...] = ()
         if not include_owner_only:
             prefixes = tuple(p for p in render_public.OWNER_ONLY_PREFIXES if p)
             if prefixes:
                 hidden.update(
                     str(n['name']) for n in export_list
                     if str(n['name']).startswith(prefixes))
+            try:
+                hidden.update(
+                    str(x) for x in render_public.load_json_list(self.paths['exclude']))
+            except Exception:
+                pass
+            if render_public.share_scope() != 'full':
+                try:
+                    allowed = {
+                        str(x) for x in render_public.load_json_list(self.paths['share_nodes'])
+                    }
+                except Exception:
+                    allowed = set()
             if render_public.SUBSCRIBER_RELAY:
                 try:
                     doc = const.yaml_load(self.paths['source'].read_text(encoding='utf-8')) or {}
@@ -265,7 +278,9 @@ class ShareState:
         rows = []
         for name, rec in snap.items():
             if not include_owner_only and (
-                name in hidden or (prefixes and name.startswith(prefixes))
+                name in hidden
+                or (prefixes and name.startswith(prefixes))
+                or (allowed is not None and name not in allowed)
             ):
                 continue
             status = rec['status']

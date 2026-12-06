@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from typing import Any, Dict, List
 from urllib.parse import quote
 
@@ -27,6 +28,24 @@ from ui.shell import (
 )
 
 
+_DASHBOARD_ERR_TEXT = {
+    'disabled': '账号已停用，无法下载配置',
+    'expired': '账号已到期，无法下载配置',
+    'quota_exceeded': '本期流量已用完，无法下载配置',
+}
+
+
+def _fmt_iso_local(val: str) -> str:
+    s = str(val or '').strip()
+    if not s:
+        return ''
+    try:
+        dt = datetime.fromisoformat(s[:-1] + '+00:00' if s.endswith('Z') else s)
+        return dt.astimezone().strftime('%Y-%m-%d %H:%M')
+    except ValueError:
+        return s
+
+
 def dashboard_page(user: Dict[str, Any], csrf: str, *, status_reason: str = '',
                    masked_url: str = '', sub_url: str = '', sub_kind: str = 'token',
                    node_count: int = 0, last_used: int = 0,
@@ -45,7 +64,8 @@ def dashboard_page(user: Dict[str, Any], csrf: str, *, status_reason: str = '',
     is_admin = user.get('role') == 'admin'
     uname = str(user.get('username') or '')
 
-    banner = (_status_banner(status_reason) if status_reason else '') + _flash(msg, err)
+    err_display = _DASHBOARD_ERR_TEXT.get(err, err)
+    banner = (_status_banner(status_reason) if status_reason else '') + _flash(msg, err_display)
     state_pill = ('<span class="pill pill-ok">状态正常</span>' if not status_reason
                   else '<span class="pill pill-warn">服务受限</span>')
     role_pill = f'<span class="pill pill-plain">{"管理员" if is_admin else "成员"}</span>'
@@ -78,7 +98,7 @@ def dashboard_page(user: Dict[str, Any], csrf: str, *, status_reason: str = '',
               note=f'最后拉取 {_esc(_fmt_ts(int(last_used)))}'),
     ])
     if sub_kind == 'export':
-        sub_note = ('<p class="faint">当前账号使用旧版令牌，此为账号签名 yml 链接（30 天有效，每次登录自动续期）。'
+        sub_note = ('<p class="faint">当前账号使用旧版令牌，此为账号签名 yml 链接（自生成起 30 天有效）。'
                     '点「重置订阅链接」可换成长期固定链接；重置后旧链接与旧导入地址立即失效。</p>')
     else:
         sub_note = '<p class="faint">长期有效，客户端会按此地址自动更新。泄露后点下方重置，旧链接与旧导入地址立即失效，新链接会显示在这里。</p>'
@@ -106,7 +126,7 @@ def dashboard_page(user: Dict[str, Any], csrf: str, *, status_reason: str = '',
       <div class="section">
         <p class="section-title">{icon('external-link', 14)}一键导入</p>
         <p class="faint">选择你的客户端，点击即自动导入；客户端会以此地址长期自动更新。</p>
-        {_client_tiles(export_url)}
+        {_client_tiles(sub_url or export_url)}
         <p class="faint" style="margin-top:10px">还没装客户端？到 <a href="/clients">客户端下载</a> 获取（本站镜像，国内直连；附 GitHub 官方链接）。</p>
       </div>
       <div class="section">
@@ -116,9 +136,9 @@ def dashboard_page(user: Dict[str, Any], csrf: str, *, status_reason: str = '',
       <details class="disclosure">
         <summary><span>订阅链接如何生效</span>{icon('chevron-down', 15)}</summary>
         <div class="disclosure-body">
-          <p>一键导入地址长期有效（30 天窗口，每次登录自动续期）；重置订阅链接会立即使旧地址失效，届时请重新登录导入。</p>
+          <p>一键导入与扫码导入均使用你的专属订阅链接（长期有效）；旧版账号在未重置前会回退到 30 天签名导出链接。重置订阅链接会立即使旧地址失效，届时请重新导入。</p>
           <p>完整订阅链接可随时在右侧「订阅链接」卡片查看和复制（仅本人登录可见）；泄露后点「重置订阅链接」，旧链接随即失效。</p>
-          <p>用量由自建节点侧上报累计；第三方机场节点（如有）不受配额约束。</p>
+          <p>用量由计量节点侧上报累计（自建节点及经中转入口的外部节点）；未经过计量入口的直连流量不计入配额。</p>
         </div>
       </details>
     </section>
@@ -247,7 +267,8 @@ def nodes_page(nodes: List[Dict[str, Any]], error: str, *, active: str = 'nodes'
     avg = (sum(n['delay'] for n in timed) // len(timed)) if timed else 0
     banner = _notice('warn', f'节点池暂时无法探测：{_esc(error)}（显示的是最近一次结果）') if error else ''
     if aligned is True:
-        when = f'（更新于 {_esc(aligned_at)}）' if aligned_at else ''
+        fmt_at = _fmt_iso_local(aligned_at)
+        when = f'（更新于 {_esc(fmt_at)}）' if fmt_at else ''
         banner += _notice('ok', f'与 3x-ui 已对齐{when}')
     elif aligned is False:
         banner += _notice('warn', '与 3x-ui 未对齐——网关配置有更新尚未传导，'
@@ -279,11 +300,11 @@ def nodes_page(nodes: List[Dict[str, Any]], error: str, *, active: str = 'nodes'
       <div class="toolbar" style="flex:1">
         <div class="input-icon">{icon('search', 15)}<input type="search" id="node-filter" placeholder="按名称筛选" aria-label="按名称筛选节点"></div>
         <div class="chip-row" style="margin:0" role="group" aria-label="节点状态筛选">
-          <button type="button" class="chip is-active" data-filter="all">全部</button>
-          <button type="button" class="chip" data-filter="alive">可用</button>
-          <button type="button" class="chip" data-filter="suspect">存疑</button>
-          <button type="button" class="chip" data-filter="dead">死亡</button>
-          <button type="button" class="chip" data-filter="other">未探测</button>
+          <button type="button" class="chip is-active" data-filter="all" aria-pressed="true">全部</button>
+          <button type="button" class="chip" data-filter="alive" aria-pressed="false">可用</button>
+          <button type="button" class="chip" data-filter="suspect" aria-pressed="false">存疑</button>
+          <button type="button" class="chip" data-filter="dead" aria-pressed="false">死亡</button>
+          <button type="button" class="chip" data-filter="other" aria-pressed="false">未探测</button>
         </div>
       </div>
       <span class="faint" id="nodes-updated">已加载</span>
@@ -365,7 +386,9 @@ def nodes_page(nodes: List[Dict[str, Any]], error: str, *, active: str = 'nodes'
     if(q)q.addEventListener('input',applyFilter);
     document.querySelectorAll('[data-filter]').forEach(function(c){c.addEventListener('click',function(){
       mode=c.getAttribute('data-filter');
-      document.querySelectorAll('[data-filter]').forEach(function(x){x.classList.toggle('is-active',x===c);});
+      document.querySelectorAll('[data-filter]').forEach(function(x){
+        var on=x===c;x.classList.toggle('is-active',on);x.setAttribute('aria-pressed',on?'true':'false');
+      });
       applyFilter();});});
     setInterval(function(){if(!document.hidden)refresh(false);},15000);
   })();
@@ -391,8 +414,9 @@ def usage_page(user: Dict[str, Any], csrf: str, target_name: str,
         f'↑{_esc(fmt_bytes(int(d.get("up", 0))))} / ↓{_esc(fmt_bytes(int(d.get("down", 0))))}">'
         f'<div class="usage-bar-track">'
         f'<div class="usage-bar-up" style="height:{(int(d.get("up", 0)) / peak) * 100:.1f}%"></div>'
-        f'<div class="usage-bar-down" style="height:{(int(d.get("down", 0)) / peak) * 100:.1f}%"></div>'
-        f'</div>'
+        + (f'<div class="usage-bar-down" style="height:{(int(d.get("down", 0)) / peak) * 100:.1f}%"></div>'
+           if int(d.get('down', 0)) > 0 else '')
+        + f'</div>'
         f'<span class="usage-bar-label">{_esc(d.get("date", "")[5:])}</span></div>'
         for d in daily)
     chart_rows = ''.join(
@@ -411,7 +435,7 @@ def usage_page(user: Dict[str, Any], csrf: str, target_name: str,
     admin_switch = ''
     if is_admin:
         admin_switch = f"""
-      <form method="get" action="/dashboard/usage" class="form-actions" style="margin:0">
+      <form method="get" action="/dashboard/usage" class="form-actions" style="margin:0;align-items:center">
         <label class="label" for="u">查看用户</label>
         <input type="text" id="u" name="u" value="{_esc(target_name)}" spellcheck="false" style="max-width:12rem">
         <input type="hidden" name="days" value="{int(days)}">
@@ -424,7 +448,8 @@ def usage_page(user: Dict[str, Any], csrf: str, target_name: str,
         + f'>{d} 天</a>'
         for d in (7, 14, 30, 90))
 
-    banner = (_status_banner(status_reason) if status_reason else '') + _flash(msg, err)
+    err_display = _DASHBOARD_ERR_TEXT.get(err, err)
+    banner = (_status_banner(status_reason) if status_reason else '') + _flash(msg, err_display)
     head = f"""
   <header class="page-head">
     <div class="identity">

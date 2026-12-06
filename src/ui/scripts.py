@@ -129,30 +129,71 @@ _COMPONENTS_JS = """  <script>
   })();
   function uiToast(msg,type){var s=document.querySelector('toast-stack');if(s&&s.push)s.push(msg,type);}
 
-  /* copy-to-clipboard for any [data-copy-target] button */
+  /* copy-to-clipboard for any [data-copy-target] or [data-qr-copy] button */
+  function copyTextWithFeedback(v,b,el){
+    var done=function(){
+      if(!b.dataset.origLabel){var lab0=b.querySelector('.btn-label');b.dataset.origLabel=lab0?lab0.textContent:'';}
+      var lab=b.querySelector('.btn-label');
+      if(lab){lab.textContent='已复制';if(b._copyTimer)clearTimeout(b._copyTimer);
+        b._copyTimer=setTimeout(function(){lab.textContent=b.dataset.origLabel||'复制';b._copyTimer=0;},1600);}
+      uiToast(b.getAttribute('data-copy-toast')||'已复制到剪贴板','success');
+    };
+    var fallback=function(){
+      var ok=false;
+      try{
+        if(el&&el.select){el.focus();el.select();if(el.setSelectionRange)el.setSelectionRange(0,v.length);ok=document.execCommand('copy');}
+        else{var ta=document.createElement('textarea');ta.value=v;ta.setAttribute('readonly','');
+          ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);
+          ta.select();if(ta.setSelectionRange)ta.setSelectionRange(0,v.length);ok=document.execCommand('copy');document.body.removeChild(ta);}
+      }catch(err){ok=false;}
+      if(ok)done();else uiToast('请手动复制','warning');
+    };
+    if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(v).then(done,fallback);}
+    else{fallback();}
+  }
   document.addEventListener('click',function(e){
-    var b=e.target.closest('[data-copy-target]');if(!b)return;
-    var el=document.getElementById(b.getAttribute('data-copy-target'));if(!el)return;
-    var v=el.value!=null?el.value:el.textContent;
-    var done=function(){var lab=b.querySelector('.btn-label');if(lab){var o=lab.textContent;lab.textContent='已复制';setTimeout(function(){lab.textContent=o;},1600);}
-      uiToast(b.getAttribute('data-copy-toast')||'已复制到剪贴板','success');};
-    if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(v).then(done,function(){if(el.select){el.select();document.execCommand('copy');}done();});}
-    else{if(el.select){el.select();document.execCommand('copy');}done();}
+    var b=e.target.closest('[data-copy-target]');
+    if(b){var el=document.getElementById(b.getAttribute('data-copy-target'));if(!el)return;
+      var v=el.value!=null?el.value:el.textContent;copyTextWithFeedback(v,b,el);return;}
+    var qb=e.target.closest('[data-qr-copy]');
+    if(qb){var box=qb.closest('[data-qr-box]');var active=box&&box.querySelector('[data-qr-tab].is-active');
+      var payload=active&&active.getAttribute('data-qr-payload');if(payload)copyTextWithFeedback(payload,qb,null);}
   });
-  /* QR format switcher for [data-qr-box] */
-  document.addEventListener('click',function(e){
-    var b=e.target.closest('[data-qr-tab]');if(!b)return;
-    var box=b.closest('[data-qr-box]');if(!box)return;
+  /* QR format switcher for [data-qr-box] (click + arrow/Home/End keyboard) */
+  function activateQrTab(box,b,focus){
     var key=b.getAttribute('data-qr-tab');
     box.querySelectorAll('[data-qr-tab]').forEach(function(t){
       var on=t.getAttribute('data-qr-tab')===key;
       t.classList.toggle('is-active',on);t.setAttribute('aria-selected',on?'true':'false');
+      t.setAttribute('tabindex',on?'0':'-1');
     });
     box.querySelectorAll('[data-qr-panel]').forEach(function(p){
       p.hidden=p.getAttribute('data-qr-panel')!==key;
     });
     var cap=box.querySelector('[data-qr-caption]');
     if(cap){cap.textContent=b.getAttribute('data-qr-desc')||'';}
+    if(focus)b.focus();
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-qr-tab]');if(!b)return;
+    var box=b.closest('[data-qr-box]');if(box)activateQrTab(box,b,false);
+  });
+  document.addEventListener('keydown',function(e){
+    var b=e.target.closest&&e.target.closest('[data-qr-tab]');if(!b)return;
+    var k=e.key;if(k!=='ArrowLeft'&&k!=='ArrowRight'&&k!=='Home'&&k!=='End')return;
+    var box=b.closest('[data-qr-box]');if(!box)return;
+    var tabs=Array.prototype.slice.call(box.querySelectorAll('[data-qr-tab]'));
+    var idx=tabs.indexOf(b);if(idx<0||!tabs.length)return;
+    e.preventDefault();
+    var next=k==='Home'?0:(k==='End'?tabs.length-1:(idx+(k==='ArrowRight'?1:-1)+tabs.length)%tabs.length);
+    activateQrTab(box,tabs[next],true);
+  });
+  /* Mask password value field on admin reset-password action */
+  document.addEventListener('change',function(e){
+    var sel=e.target.closest('.row-actions select[name="action"]');if(!sel)return;
+    var row=sel.closest('.row-actions');var inp=row&&row.querySelector('input[name="value"]');if(!inp)return;
+    if(sel.value==='reset-password'){inp.type='password';inp.placeholder='新密码（至少 8 位）';}
+    else{inp.type='text';inp.placeholder='值';}
   });
   </script>""".replace('__ICONS__', json.dumps(_ICONS, ensure_ascii=False))
 

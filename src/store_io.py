@@ -150,7 +150,21 @@ def append_jsonl_locked(
     with file_lock(path):
         if rotate_fn is not None:
             rotate_fn(path)
-        with open(path, 'a', encoding='utf-8') as f:
+        existed = path.exists()
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o640)
+        with os.fdopen(fd, 'a', encoding='utf-8') as f:
+            if not existed and os.name == 'posix':
+                try:
+                    mode = 0o640
+                    if hasattr(os, 'geteuid') and os.geteuid() == 0 and hasattr(os, 'chown'):
+                        users_sib = path.parent / 'users.json'
+                        ref = users_sib.stat() if users_sib.exists() else path.parent.stat()
+                        os.chown(path, ref.st_uid, ref.st_gid)
+                        if ref.st_uid == 0 and ref.st_gid != 0:
+                            mode = 0o660
+                    os.chmod(path, mode)
+                except OSError:
+                    pass
             f.write('\n'.join(lines) + '\n')
 
 

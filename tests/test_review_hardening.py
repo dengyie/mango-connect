@@ -337,12 +337,15 @@ class ReviewHardeningHttpTests(_HttpHarness):
         self.assertEqual(st, 200)
         dash_html = body.decode('utf-8')
         self.assertIn('data-qr-box', dash_html)
-        expected_tabs = ('raw', 'shadowrocket', 'clash', 'singbox', 'surge', 'qx')
+        self.assertIn('data-qr-copy', dash_html)
+        expected_tabs = ('raw', 'shadowrocket', 'clash', 'singbox', 'surge', 'qx', 'uri')
         for k in expected_tabs:
             self.assertIn(f'data-qr-tab="{k}"', dash_html)
             self.assertIn(f'data-qr-panel="{k}"', dash_html)
-        self.assertIn('<div class="qr-panel" role="tabpanel" data-qr-panel="raw"><svg', dash_html)
-        self.assertIn('role="tabpanel" data-qr-panel="clash" hidden><svg', dash_html)
+            self.assertRegex(dash_html, rf'id="qr-\d+-t-{k}"[^>]*aria-controls="qr-\d+-p-{k}"[^>]*data-qr-payload="')
+            self.assertRegex(dash_html, rf'id="qr-\d+-p-{k}"[^>]*aria-labelledby="qr-\d+-t-{k}"')
+        self.assertRegex(dash_html, r'data-qr-panel="raw"><svg')
+        self.assertRegex(dash_html, r'data-qr-panel="clash" hidden><svg')
         self.assertIn('<svg xmlns="http://www.w3.org/2000/svg"', dash_html)
         m_before = re.search(r'data-qr-panel="raw">(<svg.*?</svg>)</div>', dash_html, re.S)
         self.assertIsNotNone(m_before)
@@ -362,6 +365,11 @@ class ReviewHardeningHttpTests(_HttpHarness):
         self.assertIsNotNone(m_after)
         self.assertNotEqual(m_before.group(1), m_after.group(1))
 
+        # /dashboard maps raw error codes to friendly Chinese text
+        st_err, _, err_body = self._req('/dashboard?err=quota_exceeded', headers=auth_hd)
+        self.assertEqual(st_err, 200)
+        self.assertIn('本期流量已用完，无法下载配置', err_body.decode('utf-8'))
+
         # Legacy token fallback (sub_kind='export') also renders valid QR codes across all tabs
         recs = tk.load(tk.token_file())
         for r in recs:
@@ -375,6 +383,75 @@ class ReviewHardeningHttpTests(_HttpHarness):
         for k in expected_tabs:
             self.assertIn(f'data-qr-panel="{k}"', exp_html)
         self.assertEqual(exp_html.count('class="qr-code"'), len(expected_tabs))
+
+    def test_pre_uat_hardening_auth_rotation_nodes_and_admin_password(self):
+        import auth
+        import tokens as tk
+        import users
+        # 1. Valid login must not clear _ip_fails counter
+        auth.reset_login_guard()
+        try:
+            t0 = 2_000_000
+            for i in range(auth.IP_LOCK_THRESHOLD - 1):
+                auth.record_login_fail('198.51.100.7', f'victim-{i}', now=t0)
+            auth.clear_login_fails('198.51.100.7', 'attacker')
+            self.assertEqual(auth.login_lockout_remaining('198.51.100.7', 'target', now=t0), 0)
+            auth.record_login_fail('198.51.100.7', 'victim-last', now=t0 + 1)
+            self.assertGreater(auth.login_lockout_remaining('198.51.100.7', 'target', now=t0 + 1), 0)
+        finally:
+            auth.reset_login_guard()
+
+        # 2. Failed users.save during _rotate_user_token leaves old token intact & revokes orphaned new token
+        admin = users.create_user(users.users_file(), 'adm_rot', 'adminpass123', role='admin')
+        bob = users.create_user(users.users_file(), 'bob_rot', 'bobpass12345')
+        trec, _ = tk.create_token(tk.token_file(), bob['username'], owner=bob['id'])
+        users.update_user(users.users_file(), bob['id'], lambda r: r.__setitem__('token_id', trec['id']))
+        old_tid = trec['id']
+        secret = users.load_secret()
+        sess = users.issue_session(secret, admin['id'], epoch=0)
+        csrf = users.new_csrf_token()
+        with mock.patch.object(users, 'save', side_effect=OSError(122, 'Disk quota exceeded')):
+            st_fail, _, _ = self._req(
+                f'/admin/users/{bob["id"]}/action',
+                data=f'csrf={csrf}&action=regen-token&value='.encode(),
+                headers={'Cookie': f'{users.SESSION_COOKIE}={sess}; {users.CSRF_COOKIE}={csrf}'},
+            )
+        self.assertEqual(st_fail, 500)
+        toks = tk.load(tk.token_file())
+        old_rec = next(r for r in toks if r['id'] == old_tid)
+        self.assertFalse(old_rec.get('revoked'))
+        other_bob_toks = [r for r in toks if r.get('owner') == bob['id'] and r['id'] != old_tid]
+        self.assertTrue(other_bob_toks and all(r.get('revoked') for r in other_bob_toks))
+
+        # 3. Admin reset-password preserves leading/trailing whitespace
+        spaced_pw = '  KeepSpaces99!  '
+        from urllib.parse import quote
+        st_pw, _, _ = self._req(
+            f'/admin/users/{bob["id"]}/action',
+            data=f'csrf={csrf}&action=reset-password&value={quote(spaced_pw, safe="")}'.encode(),
+            headers={'Cookie': f'{users.SESSION_COOKIE}={sess}; {users.CSRF_COOKIE}={csrf}'},
+        )
+        self.assertEqual(st_pw, 303)
+        bob_fresh = users.find_by_id(users.load(users.users_file()), bob['id'])
+        self.assertTrue(users.verify_password(bob_fresh, spaced_pw))
+
+        # 4. gateway_nodes hides exclude.json and obeys whitelist when SHARE_SCOPE != 'full'
+        (self.root / 'share-nodes.json').write_text(json.dumps(['[自建] demo-reality', 'excluded-n']), encoding='utf-8')
+        (self.root / 'exclude.json').write_text(json.dumps(['excluded-n']), encoding='utf-8')
+        self.srv_mod.STATE.pool.sync(
+            ['[自建] demo-reality', 'excluded-n', 'unshared-n'],
+            {'[自建] demo-reality', 'excluded-n', 'unshared-n'}, now=100.0)
+        self.srv_mod.STATE.pool.run_round(lambda n: ('ok', 42), now=100.0)
+        old_sc = os.environ.get('SHARE_SCOPE')
+        try:
+            os.environ['SHARE_SCOPE'] = 'whitelist'
+            rows, _ = self.srv_mod.STATE.gateway_nodes(include_owner_only=False)
+            self.assertEqual([r['name'] for r in rows], ['[自建] demo-reality'])
+        finally:
+            if old_sc is None:
+                os.environ.pop('SHARE_SCOPE', None)
+            else:
+                os.environ['SHARE_SCOPE'] = old_sc
 
 
 class ReviewHardeningUnitTests(unittest.TestCase):
@@ -870,6 +947,95 @@ class ReviewHardeningUnitTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             qr_matrix('x' * 860)
+
+    def test_singbox_hy2_hops_surge_relay_group_vmess_cipher_and_relay_merge(self):
+        import format_converters as fc
+        import relay_usage
+        import render_public
+        import share_state
+        import yaml
+
+        # 1. Sing-Box Hysteria2 hops drop server_port and normalize hop_interval ("1m")
+        sb, _ = fc.to_singbox({
+            'proxies': [
+                {'name': 'hy-m', 'type': 'hysteria2', 'server': 'h.example', 'port': 443,
+                 'ports': '20000-20010', 'hop-interval': '1m', 'password': 'pw'},
+            ],
+            'proxy-groups': [],
+            'rules': ['MATCH,hy-m'],
+        })
+        hy_out = {o['tag']: o for o in sb['outbounds']}['hy-m']
+        self.assertNotIn('server_port', hy_out)
+        self.assertEqual(hy_out['server_ports'], ['20000:20010'])
+        self.assertEqual(hy_out['hop_interval'], '1m')
+
+        # 2. Surge preserves group-relayed nodes, maps chacha20 VMess cipher, drops none cipher
+        sg, sg_skip = fc.to_surge({
+            'proxies': [
+                {'name': 'mango-relay', 'type': 'trojan', 'server': '1.2.3.4', 'port': 443, 'password': 'p'},
+                {'name': 'airport-vm', 'type': 'vmess', 'server': '9.9.9.9', 'port': 443,
+                 'uuid': 'U', 'cipher': 'chacha20-poly1305', 'dialer-proxy': 'mango-relay-pool'},
+                {'name': 'bad-none', 'type': 'vmess', 'server': '9.9.9.9', 'port': 443,
+                 'uuid': 'U', 'cipher': 'none'},
+            ],
+            'proxy-groups': [
+                {'name': 'mango-relay-pool', 'type': 'fallback', 'proxies': ['mango-relay']},
+                {'name': 'PROXY', 'type': 'select', 'proxies': ['airport-vm']},
+            ],
+            'rules': ['MATCH,PROXY'],
+        })
+        self.assertIn('airport-vm = vmess, 9.9.9.9, 443, username=U', sg)
+        self.assertIn('encrypt-method=chacha20-ietf-poly1305', sg)
+        self.assertIn('underlying-proxy=mango-relay-pool', sg)
+        self.assertEqual(dict(sg_skip).get('bad-none'), 'vmess cipher none unsupported in Surge')
+
+        # 3. Unprovisioned users under SUBSCRIBER_RELAY=True do not get raw private mesh IPs
+        old_relay = render_public.SUBSCRIBER_RELAY
+        old_st_env = os.environ.get('SHARE_STATE_DIR')
+        old_cl_env = os.environ.get('SHARE_CLASH_DIR')
+        try:
+            render_public.SUBSCRIBER_RELAY = True
+            st_dir = self.root / 'relay-state'
+            clash_root = self.root / 'relay-clash'
+            src_dir = clash_root / 'airports'
+            st_dir.mkdir()
+            src_dir.mkdir(parents=True)
+            os.environ['SHARE_STATE_DIR'] = str(st_dir)
+            os.environ['SHARE_CLASH_DIR'] = str(clash_root)
+            doc = {
+                'proxies': [
+                    {'name': 'mesh-node', 'type': 'trojan', 'server': '10.144.144.32', 'port': 443, 'password': 'p'},
+                    {'name': 'pub-node', 'type': 'ss', 'server': '8.8.8.8', 'port': 443,
+                     'cipher': 'aes-128-gcm', 'password': 'p'},
+                ],
+                'proxy-groups': [{'name': 'PROXY', 'type': 'select', 'proxies': ['mesh-node', 'pub-node']}],
+                'rules': ['MATCH,PROXY'],
+            }
+            (src_dir / 'mango-clash.yaml').write_text(yaml.safe_dump(doc), encoding='utf-8')
+            (src_dir / 'mango-clash.meta.json').write_text('{}', encoding='utf-8')
+            (st_dir / 'share-nodes.json').write_text('["mesh-node","pub-node"]', encoding='utf-8')
+            (st_dir / 'exclude.json').write_text('[]', encoding='utf-8')
+            (st_dir / 'node-credentials.json').write_text('[]', encoding='utf-8')
+            state = share_state.ShareState()
+            out_path, _ = state.resolve_user_render({'id': 'u-noprov', 'username': 'noprov', 'credentials': {}}, per_user_yaml=False)
+            rendered = yaml.safe_load(out_path.read_text(encoding='utf-8'))
+            self.assertNotIn('mesh-node', {p['name'] for p in rendered['proxies']})
+        finally:
+            render_public.SUBSCRIBER_RELAY = old_relay
+            if old_st_env is None:
+                os.environ.pop('SHARE_STATE_DIR', None)
+            else:
+                os.environ['SHARE_STATE_DIR'] = old_st_env
+            if old_cl_env is None:
+                os.environ.pop('SHARE_CLASH_DIR', None)
+            else:
+                os.environ['SHARE_CLASH_DIR'] = old_cl_env
+
+        # 4. relay_usage.merge_updates accumulates across burst samples
+        acc = {}
+        relay_usage.merge_updates(acc, {'alice': {'up': 10, 'down': 20}})
+        relay_usage.merge_updates(acc, {'alice': {'up': 5, 'down': 15}, 'bob': {'up': 1, 'down': 2}})
+        self.assertEqual(acc, {'alice': {'up': 15, 'down': 35}, 'bob': {'up': 1, 'down': 2}})
 
 
 if __name__ == '__main__':

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
 import time
 import urllib.error
@@ -24,7 +25,21 @@ import store_io
 BASE_INTERVAL = 10.0
 BURST_INTERVAL = 0.3
 BURST_HOLD_SECONDS = 30.0
+FLUSH_INTERVAL = 10.0
+FLUSH_BYTES_THRESHOLD = 50 * 1024 * 1024
 _LOG_ERROR_COOLDOWN = 300.0
+
+
+def merge_updates(dst: Dict[str, dict], src: Dict[str, dict]) -> None:
+    """Fold per-user {up, down} deltas from `src` into `dst` in place."""
+    for user, v in src.items():
+        slot = dst.setdefault(user, {'up': 0, 'down': 0})
+        slot['up'] += int(v.get('up', 0))
+        slot['down'] += int(v.get('down', 0))
+
+
+def _state_sig(state: Dict[str, tuple]) -> Dict[str, tuple]:
+    return {cid: (int(v[0]), int(v[1])) for cid, v in state.items()}
 
 
 def next_interval(saw_relay_ts: float, now: float) -> float:
@@ -185,7 +200,16 @@ def config_from_env() -> dict:
         'state_file': os.environ['RELAY_STATE_FILE'],
         'timeout': int(os.environ.get('RELAY_TIMEOUT', '20')),
         'stale_after': int(os.environ.get('RELAY_STALE_AFTER', '60')),
+        'flush_interval': max(1.0, float(os.environ.get('RELAY_FLUSH_INTERVAL', str(FLUSH_INTERVAL)))),
     }
+
+
+def _rate_log(last_err: tuple, prefix: str, exc: BaseException, now: float) -> tuple:
+    msg = repr(exc)
+    if msg != last_err[0] or now - last_err[1] >= _LOG_ERROR_COOLDOWN:
+        sys.stderr.write('%s: %s\n' % (prefix, msg))
+        return (msg, now)
+    return last_err
 
 
 def main() -> int:
@@ -200,65 +224,123 @@ def main() -> int:
     if args.once:
         run_once(cfg)
         return 0
-    sys.stderr.write('relay-meter loop idle=%ss burst=%ss(hold %.0fs) -> %s '
+    stop_requested = False
+
+    def _on_sig(_signum, _frame):
+        nonlocal stop_requested
+        stop_requested = True
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, _on_sig)
+        except (ValueError, OSError):
+            pass
+
+    sys.stderr.write('relay-meter loop idle=%ss burst=%ss(hold %.0fs) flush=%ss -> %s '
                      'inbound=%s\n' % (
                          args.interval, BURST_INTERVAL, BURST_HOLD_SECONDS,
-                         cfg['ingest_url'], cfg['inbound_name']))
+                         cfg['flush_interval'], cfg['ingest_url'], cfg['inbound_name']))
     state_path = Path(cfg['state_file'])
     state = load_state(state_path)
-    pending = None  # (batch_id, updates, next_state, saw_relay)
+    state_sig = _state_sig(state)
+    accum: Dict[str, dict] = {}
+    pending = None  # (batch_id, updates)
     saw_relay_ts = 0.0
+    last_flush = time.monotonic()
+    last_retry = 0.0
+    last_state_save = last_flush
+    dirty_state = False
     last_err = ('', 0.0)
     last_save_err = ('', 0.0)
     while True:
         started = time.monotonic()
+        flushed_now = False
+        saw = False
+
+        # 1. Always sample gateway connections in-memory so short-lived flows are never missed.
         try:
-            if pending is not None:
-                batch_id, updates, next_state, saw = pending
+            secret = read_secret(Path(cfg['secret_file']))
+            conns = controller_connections(cfg['api'], secret, timeout=cfg['timeout'])
+            tick_updates, next_state = apply_deltas(
+                state, conns, cfg['inbound_name'], stale_after=cfg['stale_after'])
+            saw = any(
+                str((c.get('metadata') or {}).get('inboundName') or '') == cfg['inbound_name']
+                and str((c.get('metadata') or {}).get('inboundUser') or '').strip()
+                for c in conns if isinstance(c, dict))
+            if tick_updates:
+                merge_updates(accum, tick_updates)
+            next_sig = _state_sig(next_state)
+            if next_sig != state_sig:
+                dirty_state = True
+                state_sig = next_sig
+            state = next_state
+            if saw:
+                saw_relay_ts = started
+        except Exception as exc:  # noqa: BLE001 - never let a poll failure kill the loop
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
+            last_err = _rate_log(last_err, 'relay-meter poll error', exc, started)
+
+        # 2. Retry pending batch if any, OR flush accumulated batch on schedule / byte cap / idle / exit.
+        now = time.monotonic()
+        if pending is not None and (stop_requested or now - last_retry >= 2.0):
+            batch_id, updates = pending
+            try:
                 token = read_secret(Path(cfg['token_file']))
                 result = post_ingest(cfg['ingest_url'], cfg['node'], token,
                                      updates, timeout=cfg['timeout'], batch_id=batch_id)
                 sys.stderr.write('relay-meter %s retry-ok users=%d result=%s\n' % (
                     time.strftime('%F %T'), len(updates), json.dumps(result)))
-                state = next_state
                 pending = None
-            else:
-                api = cfg['api']
-                secret = read_secret(Path(cfg['secret_file']))
-                token = read_secret(Path(cfg['token_file']))
-                conns = controller_connections(api, secret, timeout=cfg['timeout'])
-                updates, next_state = apply_deltas(
-                    state, conns, cfg['inbound_name'], stale_after=cfg['stale_after'])
-                saw = any(
-                    str((c.get('metadata') or {}).get('inboundName') or '') == cfg['inbound_name']
-                    and str((c.get('metadata') or {}).get('inboundUser') or '').strip()
-                    for c in conns if isinstance(c, dict))
-                if updates:
-                    batch_id = str(uuid.uuid4())
-                    pending = (batch_id, updates, next_state, saw)
+                flushed_now = True
+                last_flush = now
+            except Exception as exc:  # noqa: BLE001
+                if isinstance(exc, urllib.error.HTTPError):
+                    exc.close()
+                last_retry = now
+                last_err = _rate_log(last_err, 'relay-meter ingest retry error', exc, now)
+
+        if pending is None and accum:
+            total_bytes = sum(int(v.get('up', 0)) + int(v.get('down', 0)) for v in accum.values())
+            should_flush = (
+                stop_requested
+                or not saw
+                or (now - last_flush >= cfg['flush_interval'])
+                or (total_bytes >= FLUSH_BYTES_THRESHOLD)
+            )
+            if should_flush:
+                batch_id = str(uuid.uuid4())
+                updates = accum
+                accum = {}
+                pending = (batch_id, updates)
+                try:
+                    token = read_secret(Path(cfg['token_file']))
                     result = post_ingest(cfg['ingest_url'], cfg['node'], token,
                                          updates, timeout=cfg['timeout'], batch_id=batch_id)
                     sys.stderr.write('relay-meter %s report users=%d result=%s\n' % (
                         time.strftime('%F %T'), len(updates), json.dumps(result)))
                     pending = None
-                state = next_state
-            if saw:
-                saw_relay_ts = started
+                    flushed_now = True
+                    last_flush = now
+                except Exception as exc:  # noqa: BLE001
+                    if isinstance(exc, urllib.error.HTTPError):
+                        exc.close()
+                    last_retry = now
+                    last_err = _rate_log(last_err, 'relay-meter ingest error', exc, now)
+
+        # 3. Persist watermarks only when bytes/connections changed and at flush cadence.
+        if dirty_state and (stop_requested or flushed_now or now - last_state_save >= cfg['flush_interval']):
             try:
                 save_state(state_path, state)
+                dirty_state = False
+                last_state_save = now
                 last_save_err = ('', 0.0)
             except OSError as exc:
-                msg = repr(exc)
-                if msg != last_save_err[0] or started - last_save_err[1] >= _LOG_ERROR_COOLDOWN:
-                    sys.stderr.write('relay-meter state save error: %s\n' % (msg,))
-                    last_save_err = (msg, started)
-        except Exception as exc:  # noqa: BLE001 - never let a tick kill the loop
-            if isinstance(exc, urllib.error.HTTPError):
-                exc.close()
-            msg = repr(exc)
-            if msg != last_err[0] or started - last_err[1] >= _LOG_ERROR_COOLDOWN:
-                sys.stderr.write('relay-meter tick error: %s\n' % (msg,))
-                last_err = (msg, started)
+                last_save_err = _rate_log(last_save_err, 'relay-meter state save error', exc, now)
+
+        if stop_requested:
+            return 0
+
         now = time.monotonic()
         wait = next_interval(saw_relay_ts, now)
         if wait == BASE_INTERVAL:

@@ -31,6 +31,13 @@ _SURGE_RULE_TYPES = {
     'SRC-IP-CIDR': 'SRC-IP', 'PROCESS-NAME': 'PROCESS-NAME',
 }
 _BAD_SURGE_CHARS = (',', '=', '#', ';', '"', '\n', '\r')
+_SURGE_VMESS_CIPHERS = {
+    '': 'aes-128-gcm',
+    'auto': 'aes-128-gcm',
+    'aes-128-gcm': 'aes-128-gcm',
+    'chacha20-poly1305': 'chacha20-ietf-poly1305',
+    'chacha20-ietf-poly1305': 'chacha20-ietf-poly1305',
+}
 
 
 def _surge_safe(v: Any, *, extra_bad: Tuple[str, ...] = ()) -> str:
@@ -94,11 +101,16 @@ def _surge_proxy(p: Dict[str, Any]) -> str:
             opts.append('udp-relay=true')
     elif ptype == 'vmess':
         stype = 'vmess'
+        raw_cipher = _s(p.get('cipher')).lower()
+        enc = _SURGE_VMESS_CIPHERS.get(raw_cipher)
+        if enc is None:
+            raise Unsupported(f'vmess cipher {raw_cipher} unsupported in Surge')
         opts = [f'username={_surge_safe(p.get("uuid"))}'] + _surge_ws_opts(p)
         if p.get('tls'):
             opts += ['tls=true'] + _surge_tls_opts(p, server)
         if not int(p.get('alterId') or p.get('alter-id') or 0):
             opts.append('vmess-aead=true')
+        opts.append(f'encrypt-method={enc}')
     elif ptype == 'trojan':
         stype = 'trojan'
         opts = [f'password={_surge_safe(p.get("password"))}'] + _surge_ws_opts(p) + _surge_tls_opts(p, server)
@@ -128,8 +140,8 @@ def _surge_proxy(p: Dict[str, Any]) -> str:
     else:
         raise Unsupported(f'{ptype} has no Surge equivalent')
     relay = _relay(p)
-    if relay:
-        opts.append(f'underlying-proxy={relay}')
+    if relay and relay.upper() != 'DIRECT':
+        opts.append(f'underlying-proxy={_surge_safe(relay)}')
     return ', '.join([f'{name} = {stype}', server, str(port)] + opts)
 
 
@@ -147,21 +159,22 @@ def to_surge(clash: Dict[str, Any], managed_url: Optional[str] = None) -> Tuple[
         except (Unsupported, TypeError, ValueError, AttributeError) as e:
             skipped.append((name, str(e) or 'malformed'))
             continue
-        if _relay(p):
-            relays[name] = _relay(p)
+        r = _relay(p)
+        if r and r.upper() != 'DIRECT':
+            relays[name] = r
     prune_relay_cycles(lines, relays, skipped, reason_suffix=' in Surge')
+
+    builtins = {'DIRECT', 'REJECT'}
+    group_ok = lambda n: not any(ch in n for ch in _BAD_SURGE_CHARS)
     while True:
-        broken = [n for n, r in relays.items() if n in lines and r not in lines]
+        groups = _resolve_groups(clash, set(lines), builtins, name_ok=group_ok)
+        valid_targets = set(lines) | {g[0] for g in groups}
+        broken = [n for n, r in relays.items() if n in lines and r not in valid_targets]
         if not broken:
             break
         for n in broken:
             skipped.append((n, f'relay {relays[n]} unavailable in Surge'))
             del lines[n]
-
-    builtins = {'DIRECT', 'REJECT'}
-    groups = _resolve_groups(
-        clash, set(lines), builtins,
-        name_ok=lambda n: not any(ch in n for ch in _BAD_SURGE_CHARS))
     group_lines: List[str] = []
     group_names = {g[0] for g in groups}
     for name, kind, members, g in groups:
