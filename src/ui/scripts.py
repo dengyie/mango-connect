@@ -272,7 +272,7 @@ void main() {
       });
       if (!gl) return;
 
-      gl.getExtension("OES_standard_derivatives");
+      if (!gl.getExtension("OES_standard_derivatives")) return;
 
       function compile(type, src) {
         const s = gl.createShader(type);
@@ -295,6 +295,12 @@ void main() {
         gl.attachShader(prog, vs);
         gl.attachShader(prog, fs);
         gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          gl.deleteShader(vs);
+          gl.deleteShader(fs);
+          gl.deleteProgram(prog);
+          return;
+        }
         gl.useProgram(prog);
 
         const buf = gl.createBuffer();
@@ -324,7 +330,6 @@ void main() {
         };
         applyInk();
         gl.uniform3fv(uPaper, [0.98, 0.98, 0.96]);
-        document.addEventListener("mango-connect-theme-change", applyInk);
 
         const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
         const scale = Math.min(dpr, 2) * 0.75;
@@ -383,14 +388,24 @@ void main() {
         };
 
         const start = () => {
+          stop();
           last = performance.now();
           if (reducedQuery.matches) draw();
-          else raf = requestAnimationFrame(loop);
+          else if (!document.hidden) raf = requestAnimationFrame(loop);
         };
 
         const stop = () => {
-          if (raf) cancelAnimationFrame(raf);
+          if (raf) {
+            cancelAnimationFrame(raf);
+            raf = 0;
+          }
         };
+
+        const applyInkAndDraw = () => {
+          applyInk();
+          if (reducedQuery.matches) draw();
+        };
+        document.addEventListener("mango-connect-theme-change", applyInkAndDraw);
 
         const onVisibility = () => {
           if (document.hidden) stop();
@@ -410,7 +425,7 @@ void main() {
 
         this._cleanup = () => {
           stop();
-          document.removeEventListener("mango-connect-theme-change", applyInk);
+          document.removeEventListener("mango-connect-theme-change", applyInkAndDraw);
           window.removeEventListener("pointermove", onPointerMove);
           document.documentElement.removeEventListener("pointerleave", onPointerLeave);
           window.removeEventListener("resize", onResize);
@@ -439,11 +454,15 @@ _APP_JS = """  <script>
   (function(){
     var d=document.querySelector('.mobile-drawer');
     var open=document.getElementById('mobile-menu-button');
-    function close(){if(d){d.removeAttribute('open');if(open)open.setAttribute('aria-expanded','false');}}
+    function close(restore){if(d){d.removeAttribute('open');if(open){open.setAttribute('aria-expanded','false');if(restore)open.focus();}}}
     if(open&&d)open.addEventListener('click',function(){d.setAttribute('open','');open.setAttribute('aria-expanded','true');
       var f=d.querySelector('.side-nav-button');if(f)f.focus();});
-    document.querySelectorAll('.drawer-close').forEach(function(b){b.addEventListener('click',close);});
-    document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});
-    if(d)d.addEventListener('click',function(e){if(e.target.closest('a'))close();});
+    if(d)d.addEventListener('toggle',function(){if(open)open.setAttribute('aria-expanded',d.open?'true':'false');});
+    document.querySelectorAll('.drawer-close').forEach(function(b){b.addEventListener('click',function(){close(true);});});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&d&&d.open)close(true);});
+    if(d)d.addEventListener('click',function(e){if(e.target.closest('a'))close(false);});
+    if(window.matchMedia){var mq=window.matchMedia('(min-width:901px)');
+      var onMq=function(ev){if(ev.matches)close(false);};
+      if(mq.addEventListener)mq.addEventListener('change',onMq);else if(mq.addListener)mq.addListener(onMq);}
   })();
   </script>"""

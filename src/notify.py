@@ -73,22 +73,31 @@ def send_mail(to: str, subject: str, html_body: str,
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             entry['status'] = resp.status
-            _append_log(entry, env)
-            return 200 <= resp.status < 300, f'status {resp.status}'
+            ok = 200 <= resp.status < 300
+            msg = f'status {resp.status}'
     except urllib.error.HTTPError as e:
-        entry.update(status=e.code, detail=e.read(256).decode('utf-8', 'replace'))
+        try:
+            detail = e.read(256).decode('utf-8', 'replace')
+        finally:
+            e.close()
+        entry.update(status=e.code, detail=detail)
         _append_log(entry, env)
         return False, f'HTTP {e.code}'
     except OSError as e:
         entry['detail'] = str(e)[:256]
         _append_log(entry, env)
         return False, str(e)[:128]
+    _append_log(entry, env)
+    return ok, msg
 
 
 def _append_log(entry: Dict[str, Any], env: Optional[Dict[str, str]] = None) -> None:
     p = _log_path(env)
-    store_io.append_jsonl_locked(
-        p, [json.dumps(entry, ensure_ascii=False)], rotate_fn=rotate_log_if_large)
+    try:
+        store_io.append_jsonl_locked(
+            p, [json.dumps(entry, ensure_ascii=False)], rotate_fn=rotate_log_if_large)
+    except OSError as e:
+        sys.stderr.write(f'mango-share WARN notify log append failed: {e!r}\n')
 
 
 def _load_state(path: Path) -> Dict[str, int]:
@@ -106,6 +115,7 @@ def _save_state(path: Path, state: Dict[str, int]) -> None:
         json.dumps(state, ensure_ascii=False, indent=2) + '\n',
         mode=0o640,
         preserve_owner=True,
+        owner_from_parent=True,
         fsync=False,
         prefix='notify-state-',
     )
@@ -119,15 +129,17 @@ def pending_reminders(records: List[Dict[str, Any]],
     for r in records:
         if r.get('status') != 'active':
             continue
-        expire = int(r.get('expire_ts') or 0)
+        probe = dict(r)
+        us.monthly_reset(probe, now)
+        expire = int(probe.get('expire_ts') or 0)
         if expire and 0 < expire - now <= REMIND_EXPIRY_DAYS * 86400:
             days = max(1, (expire - now) // 86400)
-            out.append((r, 'expiry', f'【mango-connect】订阅将于 {days} 天后到期'))
-        quota = int(r.get('quota_bytes') or 0)
-        used = int(r.get('used_bytes') or 0)
+            out.append((probe, 'expiry', f'【mango-connect】订阅将于 {days} 天后到期'))
+        quota = int(probe.get('quota_bytes') or 0)
+        used = int(probe.get('used_bytes') or 0)
         if quota and used >= quota * REMIND_QUOTA_PCT // 100:
             pct = min(100, used * 100 // quota)
-            out.append((r, 'quota', f'【mango-connect】本期流量已用 {pct}%'))
+            out.append((probe, 'quota', f'【mango-connect】本期流量已用 {pct}%'))
     return out
 
 
@@ -142,28 +154,30 @@ def check_reminders(path: Path, dry_run: bool = False,
         state = _load_state(state_path)
         records = us.load(path)
         sent, skipped_cooldown, skipped_noemail = [], [], []
-        for rec, kind, subject in pending_reminders(records, now):
-            key = f"{rec['id']}:{kind}"
-            last = state.get(key, 0)
-            if now - last < REMIND_COOLDOWN:
-                skipped_cooldown.append(key)
-                continue
-            email = str(rec.get('email') or '')
-            if not email or '@' not in email:
-                skipped_noemail.append(key)
-                continue
-            body = _mail_body(rec, kind, now, env=env)
-            if dry_run:
-                sent.append({'key': key, 'dry': True})
-                continue
-            ok, detail = send_mail(email, subject, body, env)
-            if ok:
-                state[key] = now
-                sent.append({'key': key, 'to': email})
-            else:
-                skipped_noemail.append(f'{key} ({detail})')
-        if not dry_run:
-            _save_state(state_path, state)
+        try:
+            for rec, kind, subject in pending_reminders(records, now):
+                key = f"{rec['id']}:{kind}"
+                last = state.get(key, 0)
+                if now - last < REMIND_COOLDOWN:
+                    skipped_cooldown.append(key)
+                    continue
+                email = str(rec.get('email') or '')
+                if not email or '@' not in email:
+                    skipped_noemail.append(key)
+                    continue
+                body = _mail_body(rec, kind, now, env=env)
+                if dry_run:
+                    sent.append({'key': key, 'dry': True})
+                    continue
+                ok, detail = send_mail(email, subject, body, env)
+                if ok:
+                    state[key] = now
+                    sent.append({'key': key, 'to': email})
+                else:
+                    skipped_noemail.append(f'{key} ({detail})')
+        finally:
+            if not dry_run:
+                _save_state(state_path, state)
     return {'sent': sent, 'cooldown': skipped_cooldown,
             'unsent': skipped_noemail, 'dry_run': dry_run}
 

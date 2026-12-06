@@ -50,7 +50,8 @@ src/
   ui/                  SSR UI package (icons, styles, scripts, shell, page views)
   render_public.py     gateway pool -> public YAML orchestration + CLI
   render_rules.py      node selection, relay tier, credential substitution rules
-  format_converters.py clash -> sing-box / surge / qx / share-URI
+  format_converters.py clash -> sing-box / surge / qx / share-URI facade
+  converters/          protocol converters (common, singbox, surge, qx, uri)
   tokens.py            token store + CLI
   users.py             accounts, cycles, service gate, quota ledger
   auth.py              scrypt password hashing, HMAC sessions/CSRF, login lockout

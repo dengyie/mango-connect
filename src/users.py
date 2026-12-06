@@ -20,6 +20,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -57,6 +58,7 @@ from auth import (  # noqa: F401 - re-exported for callers/tests
     sign_export,
     validate_email,
     validate_password,
+    verify_dummy_password,
     verify_password,
 )
 from share_constants import state_dir
@@ -68,6 +70,7 @@ USERNAME_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{2,31}$')
 _LOGIN_FAILS_MAX = auth.LOGIN_FAILS_MAX
 
 _USERS_CACHE = store_io.MtimeCache()
+_SNAPSHOT_GUARD = threading.local()
 
 
 def record_login_fail(ip: str, username: str, now: Optional[int] = None) -> None:
@@ -136,12 +139,14 @@ def load_cached(path: Path) -> List[Dict[str, Any]]:
 
 
 def save(path: Path, records: List[Dict[str, Any]]) -> None:
-    snapshot(path)
+    if not getattr(_SNAPSHOT_GUARD, 'skip', False):
+        snapshot(path)
     store_io.atomic_write_text(
         path,
         json.dumps(records, ensure_ascii=False, indent=2) + '\n',
         mode=USER_MODE,
         preserve_owner=True,
+        owner_from_parent=True,
         fsync=True,
         prefix='users-',
     )
@@ -196,9 +201,9 @@ def create_user(path: Path, username: str, password: str, *, role: str = 'user',
         if find_by_username(records, username):
             raise ValueError(f'用户名已存在: {username}')
         ids = {str(r.get('id') or '') for r in records}
-        uid = 'u-' + secrets.token_hex(4)
+        uid = 'u-' + secrets.token_hex(8)
         while uid in ids:
-            uid = 'u-' + secrets.token_hex(4)
+            uid = 'u-' + secrets.token_hex(8)
         rec = {
             'id': uid,
             'username': username,
@@ -296,7 +301,7 @@ def ensure_node_credentials(path: Path, node: str) -> List[Dict[str, Any]]:
                 creds = {}
                 r['credentials'] = creds
             if node not in creds:
-                creds[node] = {'uuid': _node_uuid(str(r['id']), node),
+                creds[node] = {'uuid': str(uuid.uuid4()),
                                'created': int(time.time())}
                 changed = True
             out.append({
@@ -507,7 +512,11 @@ def add_usage(path: Path, updates: List[Any], node: str,
                 # Crash safety: persist batch id BEFORE user counters.
                 _save_batches(bpath, batches, now)
             if changed:
-                save(path, records)
+                _SNAPSHOT_GUARD.skip = True
+                try:
+                    save(path, records)
+                finally:
+                    _SNAPSHOT_GUARD.skip = False
     if duplicate:
         return {'accepted': 0, 'skipped': [], 'duplicate': True}
     _append_ingest_log(path.parent / 'traffic-ingest.log', lines)
@@ -567,7 +576,10 @@ def _record_daily_usage(store_path: Path, now: int,
 
 
 def _append_ingest_log(log_path: Path, lines: List[str]) -> None:
-    store_io.append_jsonl_locked(log_path, lines, rotate_fn=rotate_log_if_large)
+    try:
+        store_io.append_jsonl_locked(log_path, lines, rotate_fn=rotate_log_if_large)
+    except OSError as e:
+        sys.stderr.write(f'mango-share WARN ingest log append failed: {e!r}\n')
 
 
 # ---------------------------------------------------------------- formatting

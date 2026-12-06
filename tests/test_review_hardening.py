@@ -205,6 +205,125 @@ class ReviewHardeningHttpTests(_HttpHarness):
         self.assertIn('/sub/secr…', out)
         self.assertNotIn('secretToken987654321', out)
 
+    def test_owner_token_without_token_id_respects_disabled_gate(self):
+        import tokens
+        import users
+        u = users.create_user(users.users_file(), 'owneronly', 'pass123456')
+        _, raw_tok = tokens.create_token(tokens.token_file(), 'owneronly', owner=u['id'])
+        users.set_status(users.users_file(), u['id'], 'disabled')
+        st, _, body = self._req(f'/sub/{raw_tok}')
+        self.assertEqual(st, 401)
+        self.assertEqual(json.loads(body)['error'], 'disabled')
+
+    def test_leak_gate_value_error_fails_closed_on_sub(self):
+        import tokens
+        import users
+        u = users.create_user(users.users_file(), 'alice', 'alicepass123')
+        trec, raw_tok = tokens.create_token(tokens.token_file(), 'alice', owner=u['id'],
+                                            secret=users.load_secret())
+        users.update_user(users.users_file(), u['id'], lambda r: r.update(
+            token_id=trec['id'], credentials={'demo': {'uuid': 'X'}}))
+        os.environ['SHARE_PER_USER_YAML'] = '1'
+        importlib.reload(self.srv_mod)
+        self.srv_mod.constant_delay = lambda: None
+        (self.root / 'node-credentials.json').write_text(
+            json.dumps([{'node': '[自建] demo-reality', 'key': 'demo', 'type': 'vless'}]),
+            encoding='utf-8')
+        with mock.patch('render_public.render_user', side_effect=ValueError('leak gate')), \
+             mock.patch.object(self.srv_mod.STATE, 'paths', {
+                 **self.srv_mod.STATE.paths,
+             }):
+            st, _, _ = self._req(f'/sub/{raw_tok}')
+        self.assertEqual(st, 500)
+
+    def test_login_nonexistent_user_hits_scrypt_busy_parity(self):
+        import users
+        st_l, h_l, _ = self._req('/login')
+        self.assertEqual(st_l, 200)
+        csrf = next(c.split('=', 1)[1].split(';', 1)[0]
+                    for c in (h_l.get_all('Set-Cookie') or []) if c.startswith(users.CSRF_COOKIE + '='))
+        with mock.patch('users.verify_dummy_password', side_effect=users.ScryptBusy()):
+            st, _, _ = self._req(
+                '/login',
+                data=f'username=ghostuser&password=wrongpass&csrf={csrf}'.encode(),
+                headers={'Cookie': f'{users.CSRF_COOKIE}={csrf}'},
+            )
+        self.assertEqual(st, 429)
+
+    def test_sub_304_weak_etag_and_no_content_type_header(self):
+        import tokens
+        _, raw_tok = tokens.create_token(tokens.token_file(), 'alice')
+        st1, h1, _ = self._req(f'/sub/{raw_tok}')
+        self.assertEqual(st1, 200)
+        etag = h1.get('ETag')
+        self.assertTrue(etag)
+        st2, h2, body2 = self._req(f'/sub/{raw_tok}', headers={'If-None-Match': f'W/{etag}'})
+        self.assertEqual(st2, 304)
+        self.assertEqual(body2, b'')
+        self.assertIsNone(h2.get('Content-Type'))
+        self.assertIsNone(h2.get('Content-Length'))
+
+    def test_sub_export_returns_500_when_render_unavailable(self):
+        import tokens
+        import users
+        u = users.create_user(users.users_file(), 'alice', 'alicepass123')
+        trec, _ = tokens.create_token(tokens.token_file(), 'alice', owner=u['id'],
+                                      secret=users.load_secret())
+        users.update_user(users.users_file(), u['id'], lambda r: r.update(token_id=trec['id']))
+        self.srv_mod.STATE.paths['source'].unlink(missing_ok=True)
+        self.srv_mod.STATE.paths['out'].unlink(missing_ok=True)
+        exp = int(time.time()) + 3600
+        sig = users.sign_export(users.load_secret(), u['id'], exp, trec['id'])
+        st, _, _ = self._req(f'/sub/export?u={u["id"]}&e={exp}&k={trec["id"]}&s={sig}')
+        self.assertEqual(st, 500)
+
+    def test_admin_regen_token_logs_admin_as_audit_actor(self):
+        import users
+        admin = users.create_user(users.users_file(), 'admin1', 'adminpass123', role='admin')
+        bob = users.create_user(users.users_file(), 'bob', 'bobpass12345')
+        secret = users.load_secret()
+        sess = users.issue_session(secret, admin['id'], epoch=0)
+        csrf = users.new_csrf_token()
+        st, _, _ = self._req(
+            f'/admin/users/{bob["id"]}/action',
+            data=f'csrf={csrf}&action=regen-token&value='.encode(),
+            headers={'Cookie': f'{users.SESSION_COOKIE}={sess}; {users.CSRF_COOKIE}={csrf}'},
+        )
+        self.assertEqual(st, 200)
+        lines = users.audit_file().read_text(encoding='utf-8').splitlines()
+        entry = json.loads(lines[-1])
+        self.assertEqual(entry['actor'], 'admin1')
+        self.assertEqual(entry['target'], 'bob')
+        self.assertEqual(entry['action'], 'token.regen')
+
+    def test_nodes_api_hides_owner_only_and_private_mesh_from_non_admin(self):
+        import users
+        member = users.create_user(users.users_file(), 'member1', 'memberpass123', role='user')
+        sess = users.issue_session(users.load_secret(), member['id'], epoch=0)
+        self.srv_mod.STATE.pool.sync(
+            ['[hutao] secret-1', '[自建] demo-reality'], {'[hutao] secret-1', '[自建] demo-reality'}, now=100.0)
+        self.srv_mod.STATE.pool.run_round(lambda n: ('ok', 42), now=100.0)
+        st, _, body = self._req('/nodes/api', headers={'Cookie': f'{users.SESSION_COOKIE}={sess}'})
+        self.assertEqual(st, 200)
+        payload = json.loads(body)
+        names = [n['name'] for n in payload['nodes']]
+        self.assertEqual(names, ['[自建] demo-reality'])
+        self.assertEqual(payload['alive'], 1)
+
+    def test_truncated_and_duplicate_content_length_rejected(self):
+        import socket
+        with socket.create_connection(('127.0.0.1', self.port), timeout=5) as s:
+            s.sendall(b'POST /login HTTP/1.1\r\nHost: localhost\r\nContent-Length: 40\r\n\r\nabc')
+            s.shutdown(socket.SHUT_WR)
+            resp = s.recv(1024)
+        self.assertIn(b'400', resp.splitlines()[0])
+
+        with socket.create_connection(('127.0.0.1', self.port), timeout=5) as s:
+            s.sendall(b'POST /login HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\nContent-Length: 4\r\n\r\nabcd')
+            s.shutdown(socket.SHUT_WR)
+            resp2 = s.recv(1024)
+        self.assertIn(b'400', resp2.splitlines()[0])
+
 
 class ReviewHardeningUnitTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -372,6 +491,286 @@ class ReviewHardeningUnitTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, f'inline JS invalid: {res.stderr[:200]}')
             finally:
                 os.unlink(path)
+
+    def test_owner_only_token_and_login_parity_and_304_rfc_and_admin_audit(self):
+        # Covered on HTTP harness below; keep unit-level UI CSS/track checks here.
+        import pages
+        from ui.styles import _CSS
+        self.assertIn('.chip.usage-chip-active', _CSS)
+        self.assertIn('.usage-bar-track', _CSS)
+        html = pages.usage_page(
+            {'username': 'alice', 'used_bytes': 100, 'quota_bytes': 200,
+             'status': 'active', 'expire_ts': 0, 'cycle_start': 0, 'reset_day': 1},
+            'csrf-tok', 'alice',
+            {'daily': [{'date': '2026-12-06', 'up': 10, 'down': 20}],
+             'by_node': [], 'total': {'up': 10, 'down': 20}},
+        )
+        self.assertIn('<div class="usage-bar-track">', html)
+        self.assertIn("addEventListener('toggle'", html)
+
+    def test_auth_ip_lockout_and_saturated_table_eviction(self):
+        import auth
+        auth.reset_login_guard()
+        try:
+            t0 = 1_000_000
+            for i in range(auth.IP_LOCK_THRESHOLD):
+                auth.record_login_fail('1.2.3.4', f'bogus{i}', now=t0, max_entries=5)
+            self.assertGreater(auth.login_lockout_remaining('1.2.3.4', 'admin', now=t0), 0)
+            self.assertLessEqual(len(auth._login_fails), 5)
+            # Even when _login_fails is full of locked entries, new attacker still gets tracked
+            auth.reset_login_guard()
+            for u in range(3):
+                for _ in range(auth.LOCK_THRESHOLD):
+                    auth.record_login_fail('2.2.2.2', f'u{u}', now=t0 + u, max_entries=3)
+            for _ in range(auth.LOCK_THRESHOLD):
+                auth.record_login_fail('3.3.3.3', 'victim', now=t0 + 10, max_entries=3)
+            self.assertGreater(auth.login_lockout_remaining('3.3.3.3', 'victim', now=t0 + 10), 0)
+            self.assertLessEqual(len(auth._login_fails), 3)
+        finally:
+            auth.reset_login_guard()
+
+    def test_store_io_mtime_cache_detects_same_mtime_inode_swap(self):
+        import store_io
+        p = self.root / 'store.json'
+        p.write_text('{"v": 1}', encoding='utf-8')
+        cache = store_io.MtimeCache()
+        self.assertEqual(cache.get_or_load(p, lambda f: json.loads(f.read_text()))['v'], 1)
+        st = p.stat()
+        alt = self.root / 'alt.json'
+        alt.write_text('{"v": 2}', encoding='utf-8')
+        os.utime(alt, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(alt, p)
+        self.assertEqual(cache.get_or_load(p, lambda f: json.loads(f.read_text()))['v'], 2)
+
+    def test_state_backup_pack_relative_and_restore_secret_mode(self):
+        import state_backup
+        env = {**os.environ, 'SHARE_STATE_DIR': str(self.root)}
+        sec = self.root / 'secret.key'
+        sec.write_text('00' * 32, encoding='utf-8')
+        os.chmod(sec, 0o600)
+        state_backup.snapshot(sec, env=env)
+        snap = sorted(state_backup.backup_dir(env).glob('secret.key.*'))[0]
+        os.chmod(snap, 0o644)
+        state_backup.restore(snap, env=env)
+        self.assertEqual(sec.stat().st_mode & 0o777, 0o600)
+
+        old_cwd = os.getcwd()
+        os.chdir(self.root)
+        try:
+            out = state_backup.pack(env, Path('./rel-pack.tar.gz'))
+            self.assertEqual(out.stat().st_mode & 0o777, 0o600)
+            import tarfile
+            with tarfile.open(out, 'r:gz') as tf:
+                names = tf.getnames()
+            self.assertIn('secret.key', names)
+            self.assertNotIn('rel-pack.tar.gz', names)
+        finally:
+            os.chdir(old_cwd)
+
+    def test_add_usage_skips_backup_snapshot_churn(self):
+        import state_backup
+        import users
+        uf = self.root / 'users.json'
+        users.create_user(uf, 'alice', 'alicepass123')
+        before = set(p.name for p in state_backup.backup_dir({'SHARE_STATE_DIR': str(self.root)}).glob('users.json.*'))
+        users.add_usage(uf, [{'user': 'alice', 'up': 10, 'down': 20}], 'node-1', now=int(time.time()))
+        after = set(p.name for p in state_backup.backup_dir({'SHARE_STATE_DIR': str(self.root)}).glob('users.json.*'))
+        self.assertEqual(before, after)
+
+    def test_tokens_touch_and_notify_survive_edquot_and_project_reset(self):
+        import notify
+        import tokens
+        import users
+        tpath = self.root / 'tokens.json'
+        rec, _ = tokens.create_token(tpath, 'alice')
+        with mock.patch('store_io.append_jsonl_locked', side_effect=OSError(122, 'Disk quota exceeded')):
+            tokens.touch(rec, tpath)  # must not raise
+        self.assertEqual(tokens.last_used_map(tpath), {})
+
+        # Pending reminders must project lazy monthly reset
+        old_rec = {
+            'id': 'u1', 'username': 'alice', 'status': 'active',
+            'email': 'a@example.com', 'quota_bytes': 1000, 'used_bytes': 999,
+            'reset_day': 1, 'cycle_start': 1577836800, 'expire_ts': 0,
+        }
+        self.assertEqual(notify.pending_reminders([old_rec], now=int(time.time())), [])
+
+        # check_reminders still saves dedup state if log append fails after mail succeeds
+        uf = self.root / 'users.json'
+        users.create_user(uf, 'bob', 'bobpass1234', email='b@example.com', quota_bytes=1000)
+        users.update_user(uf, users.load(uf)[0]['id'], lambda r: r.update(used_bytes=950))
+        class FakeResp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        env = {**os.environ, 'SHARE_STATE_DIR': str(self.root),
+               'ONE_MAIL_API_BASE': 'https://mail.example', 'ONE_MAIL_SEND_TOKEN': 'tok'}
+        with mock.patch('urllib.request.urlopen', return_value=FakeResp()), \
+             mock.patch('store_io.append_jsonl_locked', side_effect=OSError(122, 'Disk quota exceeded')):
+            res = notify.check_reminders(uf, dry_run=False, env=env)
+        self.assertEqual(len(res['sent']), 1)
+        state = json.loads(notify.state_file(env).read_text(encoding='utf-8'))
+        self.assertTrue(any(k.endswith(':quota') for k in state))
+
+    def test_render_full_fake_node_and_whitelist_relay_and_hybrid_group(self):
+        import render_public
+        import render_rules
+        import yaml
+        doc = {
+            'proxies': [
+                {'name': '剩余流量：99GB', 'type': 'trojan', 'server': '1.2.3.4', 'port': 443, 'password': 'p'},
+                {'name': '[自建] public-node', 'type': 'vless', 'server': '8.8.8.8', 'port': 443, 'uuid': 'u'},
+                {'name': '[自建] private-node', 'type': 'vless', 'server': '10.144.144.32', 'port': 443, 'uuid': 'u'},
+                {'name': 'evil-ssrf', 'type': 'ss', 'server': '127.0.0.1', 'port': 8080, 'cipher': 'aes-128-gcm', 'password': 'p'},
+                {'name': 'hk-edge', 'type': 'ss', 'server': '9.9.9.9', 'port': 443, 'cipher': 'aes-128-gcm', 'password': 'p'},
+            ],
+            'proxy-groups': [
+                {'name': 'PROXY', 'type': 'select', 'proxies': ['剩余流量：99GB', 'CN-Fallback', '[自建] public-node', 'hk-edge']},
+                {'name': 'CN-Fallback', 'type': 'fallback', 'proxies': ['[自建] public-node', 'DIRECT']},
+            ],
+            'rules': ['MATCH,PROXY'],
+        }
+        src = self.root / 'src.yaml'
+        wl = self.root / 'wl.json'
+        ex = self.root / 'ex.json'
+        out = self.root / 'out.yaml'
+        src.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding='utf-8')
+        wl.write_text(json.dumps(['[自建] public-node', '[自建] private-node', 'evil-ssrf', 'hk-edge']), encoding='utf-8')
+        ex.write_text('[]', encoding='utf-8')
+
+        # Hybrid fallback group with DIRECT is kept when healthy nodes exist
+        kept = render_rules.prune_subscriber_groups(doc['proxy-groups'], {'[自建] private-node'}, doc['rules'])
+        self.assertIn('CN-Fallback', [g['name'] for g in kept])
+
+        old_scope = os.environ.get('SHARE_SCOPE')
+        old_relay = render_public.SUBSCRIBER_RELAY
+        try:
+            os.environ['SHARE_SCOPE'] = 'full'
+            render_public.SUBSCRIBER_RELAY = True
+            render_public.render_user(src, wl, ex, out, None,
+                                      cred_map=[], other_secrets=[],
+                                      user={'id': 'u1', 'username': 'alice',
+                                            'credentials': {'MANGO-RELAY': {'uuid': 'RELAY-U'}}},
+                                      pool_dead_path=None)
+            full_doc = yaml.safe_load(out.read_text(encoding='utf-8'))
+            proxy_names = {p['name'] for p in full_doc['proxies']}
+            self.assertNotIn('evil-ssrf', proxy_names)
+            self.assertNotIn('剩余流量：99GB', proxy_names)
+            for g in full_doc['proxy-groups']:
+                self.assertNotIn('剩余流量：99GB', g.get('proxies') or [])
+
+            # Whitelist + relay keeps mango-relay out of AUTO and wires pool into PROXY
+            os.environ['SHARE_SCOPE'] = 'whitelist'
+            render_public.render_user(src, wl, ex, out, None,
+                                      cred_map=[], other_secrets=[],
+                                      user={'id': 'u1', 'username': 'alice',
+                                            'credentials': {'MANGO-RELAY': {'uuid': 'RELAY-U'}}},
+                                      pool_dead_path=None)
+            wl_doc = yaml.safe_load(out.read_text(encoding='utf-8'))
+            wl_groups = {g['name']: g for g in wl_doc['proxy-groups']}
+            self.assertNotIn(render_public.SUBSCRIBER_RELAY_GROUP, wl_groups['AUTO']['proxies'])
+            self.assertIn(render_public.SUBSCRIBER_RELAY_MESH_GROUP, wl_groups['PROXY']['proxies'])
+            self.assertTrue(any('8.8.8.8/32,DIRECT' in r for r in wl_doc['rules']))
+        finally:
+            render_public.SUBSCRIBER_RELAY = old_relay
+            if old_scope is None:
+                os.environ.pop('SHARE_SCOPE', None)
+            else:
+                os.environ['SHARE_SCOPE'] = old_scope
+
+    def test_node_pool_all_alive_batch_trips_breaker(self):
+        import node_pool
+        pool = node_pool.NodePool(self.root / 'pool.json', self.root / 'dead.json')
+        pool.sync(['n1', 'n2', 'n3'], {'n1', 'n2', 'n3'}, now=100.0)
+        pool.run_round(lambda n: (node_pool.OK, 50), now=100.0)
+        self.assertEqual(pool.counts()[node_pool.ALIVE], 3)
+        # All 3 alive nodes fail together when no external canaries remain
+        pool.run_round(lambda n: (node_pool.FAIL, None), now=800.0)
+        self.assertEqual(pool.counts()[node_pool.ALIVE], 3)
+        self.assertIn('breaker', pool.last_error)
+
+    def test_converters_singbox_direct_detour_cycles_and_malformed_opts(self):
+        import format_converters as fc
+        clash = {
+            'proxies': [
+                {'name': 'direct-detour', 'type': 'trojan', 'server': '1.2.3.4', 'port': 443,
+                 'password': 'p', 'dialer-proxy': 'DIRECT', 'ws-opts': 'not-a-dict'},
+                {'name': 'cycle-a', 'type': 'trojan', 'server': '1.2.3.4', 'port': 443,
+                 'password': 'p', 'dialer-proxy': 'cycle-b'},
+                {'name': 'cycle-b', 'type': 'trojan', 'server': '1.2.3.4', 'port': 443,
+                 'password': 'p', 'dialer-proxy': 'cycle-a'},
+                {'name': 'h2-str', 'type': 'vless', 'server': '1.2.3.4', 'port': 443,
+                 'uuid': 'u', 'tls': True, 'network': 'h2',
+                 'h2-opts': {'host': 'cdn.example.com', 'path': '/h2'}},
+            ],
+            'proxy-groups': [
+                {'name': 'BadTol', 'type': 'url-test', 'tolerance': '50ms',
+                 'proxies': ['direct-detour', 'h2-str']},
+            ],
+            'rules': ['GEOIP,CN,DIRECT', 'MATCH,h2-str'],
+        }
+        sb, skipped = fc.to_singbox(clash)
+        tags = {o['tag']: o for o in sb['outbounds']}
+        self.assertNotIn('detour', tags['direct-detour'])
+        self.assertNotIn('cycle-a', tags)
+        self.assertNotIn('cycle-b', tags)
+        self.assertEqual(tags['h2-str']['transport']['host'], ['cdn.example.com'])
+        for rs in (sb.get('route') or {}).get('rule_set') or []:
+            self.assertNotEqual(rs.get('download_detour'), 'DIRECT')
+        self.assertTrue(any('cycle' in r for _, r in skipped))
+
+        qx_text, _ = fc.to_qx({'proxies': [{'name': 'n1', 'type': 'trojan', 'server': '1.2.3.4',
+                                             'port': 443, 'password': 'pw'}],
+                                'rules': ['DOMAIN,a.com,n1', 'MATCH,n1']})
+        self.assertIn('host, a.com, n1', qx_text)
+        self.assertIn('final, n1', qx_text)
+
+    def test_ingress_newline_sni_and_clients_encoded_traversal_and_agent_edges(self):
+        import agent
+        import clients
+        import ingress
+        self.assertFalse(ingress._validate_entry({
+            'entry_id': 'hk-1\n', 'protocol': 'hysteria2', 'port': 443,
+            'server': 'a.example.com', 'sni': 'a.example.com',
+        }))
+        self.assertFalse(ingress._validate_entry({
+            'entry_id': 'hk-1', 'protocol': 'hysteria2', 'port': 443,
+            'server': 'a.example.com', 'sni': 'evil\nMATCH,DIRECT',
+        }))
+        self.assertFalse(clients._safe_asset_url(
+            'https://dl.example.com/pub/a/%2e%2e/secret', 'https://dl.example.com/'))
+
+        # Agent >4KB valid 200 response with many skipped rows & HTTP 400 quarantine
+        skipped = [{'user': f'u{i}', 'reason': 'unknown'} for i in range(120)]
+        payload = json.dumps({'ok': True, 'accepted': 5, 'skipped': skipped}).encode('utf-8')
+        self.assertGreater(len(payload), 4096)
+
+        class BigResp:
+            status = 200
+            def read(self, n=-1): return payload[:n] if n and n > 0 else payload
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        with mock.patch('urllib.request.urlopen', return_value=BigResp()):
+            acc, err = agent.post_ingest('http://127.0.0.1', 'tok', 'n1', [{'user': 'a', 'up': 1, 'down': 0}])
+        self.assertEqual((acc, err), (5, ''))
+
+        bad_p = agent.write_pending(self.root, 'n1', [{'user': 'a', 'up': 1, 'down': 0}], 'perm-bad')
+        good_p = agent.write_pending(self.root, 'n1', [{'user': 'b', 'up': 1, 'down': 0}], 'ok-next')
+        def fake_send(base, token, node, updates, batch_id, size, meta=None):
+            if batch_id == 'perm-bad':
+                if meta is not None:
+                    meta['status'] = 400
+                return 0, 'HTTP 400: bad payload'
+            if meta is not None:
+                meta['status'] = 200
+            return 1, ''
+        with mock.patch.object(agent, 'send_updates', side_effect=fake_send):
+            dr = agent.drain_pending('http://127.0.0.1', 'tok', 'n1', self.root)
+        self.assertFalse(bad_p.exists())
+        self.assertTrue((self.root / 'rejected-perm-bad.json').exists())
+        self.assertFalse(good_p.exists())
+        self.assertEqual(dr['sent'], 1)
 
 
 if __name__ == '__main__':

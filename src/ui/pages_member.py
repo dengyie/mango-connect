@@ -386,8 +386,10 @@ def usage_page(user: Dict[str, Any], csrf: str, target_name: str,
     bars = ''.join(
         f'<div class="usage-bar-col" title="{_esc(d.get("date", ""))} · '
         f'↑{_esc(fmt_bytes(int(d.get("up", 0))))} / ↓{_esc(fmt_bytes(int(d.get("down", 0))))}">'
+        f'<div class="usage-bar-track">'
         f'<div class="usage-bar-up" style="height:{(int(d.get("up", 0)) / peak) * 100:.1f}%"></div>'
         f'<div class="usage-bar-down" style="height:{(int(d.get("down", 0)) / peak) * 100:.1f}%"></div>'
+        f'</div>'
         f'<span class="usage-bar-label">{_esc(d.get("date", "")[5:])}</span></div>'
         for d in daily)
     chart_rows = ''.join(

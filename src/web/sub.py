@@ -46,14 +46,22 @@ class SubRoutesMixin:
 
     def _sub_user_gate(self) -> tuple:
         """Token -> owning user -> service gate. Returns (user, ok, reason).
-        Legacy tokens with no bound user pass through (user=None, ok=True)."""
+        Legacy tokens with no bound owner pass through (user=None, ok=True)."""
         rec = getattr(self, '_rec', None)
         if not rec:
             return None, True, ''
         records = users.load_cached(users.users_file())
         user = users.find_by_token_id(records, rec.get('id'))
         if user is None:
-            return None, True, ''
+            owner_id = str(rec.get('owner') or '')
+            if not owner_id:
+                return None, True, ''
+            owner = users.find_by_id(records, owner_id)
+            if owner is None:
+                return None, False, 'disabled'
+            if owner.get('token_id') and owner.get('token_id') != rec.get('id'):
+                return owner, False, 'revoked'
+            user = owner
         return users.refresh_and_check(users.users_file(), user)
 
     @staticmethod
@@ -126,7 +134,11 @@ class SubRoutesMixin:
             return
         qs = parse_qs(urlsplit(self.path).query)
         fmt = (qs.get('fmt') or ['clash'])[0].lower()
-        body, eff_fmt = self._convert_body(fmt, self._user_yaml_bytes(user))
+        raw_yaml = self._user_yaml_bytes(user)
+        if not raw_yaml:
+            self._send(500, b'{"error":"render failed"}')
+            return
+        body, eff_fmt = self._convert_body(fmt, raw_yaml)
         ctype, title_suffix = self._FMT_META.get(eff_fmt, self._FMT_META['clash'])
         safe = re.sub(r'[^A-Za-z0-9_-]', '', str(user.get('username') or 'user')) or 'user'
         self._send(200, body, ctype=ctype,
@@ -169,7 +181,11 @@ class SubRoutesMixin:
         fmt = (qs.get('fmt') or ['clash'])[0].lower()
         host = self._srv.pages.public_host()
         managed = f'{host}{self.path}' if fmt == 'surge' else None
-        body, eff_fmt = self._convert_body(fmt, self._user_yaml_bytes(user), managed_url=managed)
+        raw_yaml = self._user_yaml_bytes(user)
+        if not raw_yaml:
+            self._send(500, b'{"error":"render failed"}')
+            return
+        body, eff_fmt = self._convert_body(fmt, raw_yaml, managed_url=managed)
         ctype, title_suffix = self._FMT_META.get(eff_fmt, self._FMT_META['clash'])
         safe = re.sub(r'[^A-Za-z0-9_-]', '', str(user.get('username') or 'user')) or 'user'
         headers = [
@@ -211,31 +227,47 @@ class SubRoutesMixin:
         digest = hashlib.sha256(body + b'\0' + (userinfo or '').encode()).hexdigest()
         etag = f'"{digest}"'
         token_store.touch(self._rec, token_store.token_file())
+        profile_title = f'{const.PROFILE_TITLE}{title_suffix}'
+        disposition = f'attachment; filename={profile_title}'
+        if body_path != state.paths['out'] and user is not None:
+            safe = re.sub(r'[^A-Za-z0-9_-]', '', str(user.get('username') or ''))
+            if safe:
+                profile_title = f'{const.PROFILE_TITLE}-{safe}{title_suffix}'
+                disposition = f'attachment; filename={profile_title}'
         inm = (self.headers.get('If-None-Match') or '').strip()
-        if inm and hmac.compare_digest(inm.encode(), etag.encode()):
+        if inm and self._etag_matches(inm, etag):
             self._send(304, b'', headers={'ETag': etag,
                                           'Cache-Control': 'private, no-cache',
-                                          'profile-title': f'{const.PROFILE_TITLE}{title_suffix}'})
+                                          'profile-title': profile_title})
             return
         headers = {
             'ETag': etag,
             'Cache-Control': 'private, no-cache',
-            'Content-Disposition': f'attachment; filename={const.PROFILE_TITLE}{title_suffix}',
+            'Content-Disposition': disposition,
             'profile-update-interval': '6',
-            'profile-title': f'{const.PROFILE_TITLE}{title_suffix}',
+            'profile-title': profile_title,
         }
         if userinfo:
             headers['subscription-userinfo'] = userinfo
         headers['profile-web-page-url'] = f'{host}/dashboard'
-        if body_path != state.paths['out'] and user is not None:
-            safe = re.sub(r'[^A-Za-z0-9_-]', '', str(user.get('username') or ''))
-            if safe:
-                headers['profile-title'] = f'{const.PROFILE_TITLE}-{safe}{title_suffix}'
-                headers['Content-Disposition'] = (
-                    f'attachment; filename={const.PROFILE_TITLE}-{safe}{title_suffix}')
         if stale:
             headers['X-Mango-Share-Stale'] = '1'
         self._send(200, body, ctype=ctype, headers=headers)
+
+    @staticmethod
+    def _etag_matches(header_value: str, current_etag: str) -> bool:
+        """Match comma-separated or weak-prefixed ETags (e.g. Cloudflare W/"...")."""
+        for tag in header_value.split(','):
+            t = tag.strip()
+            if not t:
+                continue
+            if t == '*':
+                return True
+            if t.startswith('W/') or t.startswith('w/'):
+                t = t[2:].strip()
+            if hmac.compare_digest(t.encode(), current_etag.encode()):
+                return True
+        return False
 
     def _serve_info(self) -> None:
         if not self._authorized():

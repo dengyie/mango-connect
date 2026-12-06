@@ -206,13 +206,42 @@ def main() -> int:
                          cfg['ingest_url'], cfg['inbound_name']))
     state_path = Path(cfg['state_file'])
     state = load_state(state_path)
+    pending = None  # (batch_id, updates, next_state, saw_relay)
     saw_relay_ts = 0.0
     last_err = ('', 0.0)
     last_save_err = ('', 0.0)
     while True:
-        started = time.time()
+        started = time.monotonic()
         try:
-            saw, state = run_tick(cfg, state)
+            if pending is not None:
+                batch_id, updates, next_state, saw = pending
+                token = read_secret(Path(cfg['token_file']))
+                result = post_ingest(cfg['ingest_url'], cfg['node'], token,
+                                     updates, timeout=cfg['timeout'], batch_id=batch_id)
+                sys.stderr.write('relay-meter %s retry-ok users=%d result=%s\n' % (
+                    time.strftime('%F %T'), len(updates), json.dumps(result)))
+                state = next_state
+                pending = None
+            else:
+                api = cfg['api']
+                secret = read_secret(Path(cfg['secret_file']))
+                token = read_secret(Path(cfg['token_file']))
+                conns = controller_connections(api, secret, timeout=cfg['timeout'])
+                updates, next_state = apply_deltas(
+                    state, conns, cfg['inbound_name'], stale_after=cfg['stale_after'])
+                saw = any(
+                    str((c.get('metadata') or {}).get('inboundName') or '') == cfg['inbound_name']
+                    and str((c.get('metadata') or {}).get('inboundUser') or '').strip()
+                    for c in conns if isinstance(c, dict))
+                if updates:
+                    batch_id = str(uuid.uuid4())
+                    pending = (batch_id, updates, next_state, saw)
+                    result = post_ingest(cfg['ingest_url'], cfg['node'], token,
+                                         updates, timeout=cfg['timeout'], batch_id=batch_id)
+                    sys.stderr.write('relay-meter %s report users=%d result=%s\n' % (
+                        time.strftime('%F %T'), len(updates), json.dumps(result)))
+                    pending = None
+                state = next_state
             if saw:
                 saw_relay_ts = started
             try:
@@ -224,14 +253,17 @@ def main() -> int:
                     sys.stderr.write('relay-meter state save error: %s\n' % (msg,))
                     last_save_err = (msg, started)
         except Exception as exc:  # noqa: BLE001 - never let a tick kill the loop
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
             msg = repr(exc)
             if msg != last_err[0] or started - last_err[1] >= _LOG_ERROR_COOLDOWN:
                 sys.stderr.write('relay-meter tick error: %s\n' % (msg,))
                 last_err = (msg, started)
-        wait = next_interval(saw_relay_ts, time.time())
+        now = time.monotonic()
+        wait = next_interval(saw_relay_ts, now)
         if wait == BASE_INTERVAL:
             wait = args.interval
-        time.sleep(max(0.05, wait - (time.time() - started)))
+        time.sleep(max(0.05, wait - (now - started)))
 
 
 if __name__ == '__main__':

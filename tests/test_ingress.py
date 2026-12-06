@@ -415,8 +415,14 @@ class EntryConfigTests(unittest.TestCase):
         self.assertTrue(inbound['tls']['reality']['enabled'])
         self.assertEqual(inbound['tls']['reality']['handshake']['server'],
                          'a.example.com')
-        self.assertEqual(cfg['experimental']['v2ray_api'],
-                         {'enabled': True, 'listen': '127.0.0.1:8081'})
+        self.assertEqual(cfg['experimental']['v2ray_api'], {
+            'listen': '127.0.0.1:10085',
+            'stats': {
+                'enabled': True,
+                'inbounds': ['ingress-us-east-1'],
+                'users': ['alice', 'carol'],
+            },
+        })
 
     def test_only_users_filter(self):
         cfg = self.ec.generate(self.users, self._args(only_users='carol'))

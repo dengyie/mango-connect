@@ -33,11 +33,23 @@ EMAIL_RE = re.compile(r'^[^@\s]{1,64}@[^@\s]{1,251}$')
 
 # Login brute-force guard: process-local counters.
 LOCK_THRESHOLD = 5
+IP_LOCK_THRESHOLD = 25
 LOCK_SECONDS = 900
 LOGIN_FAILS_MAX = 10_000
 # key -> [lock_until, fail_count, last_fail_at]
 _login_fails: Dict[str, List[int]] = {}
+_ip_fails: Dict[str, List[int]] = {}
 _login_lock = threading.Lock()
+
+# Static valid scrypt record so unknown-username logins spend the same
+# _SCRYPT_GATE + CPU work as real accounts (prevents 429-vs-401 enumeration).
+_DUMMY_PASSWORD_REC: Dict[str, Any] = {
+    'scrypt': '00' * SCRYPT_DK,
+    'salt': '00' * 16,
+    'n': SCRYPT_N,
+    'r': SCRYPT_R,
+    'p': SCRYPT_P,
+}
 
 _SECRET_CACHE = store_io.MtimeCache()
 
@@ -85,6 +97,11 @@ def verify_password(rec: Dict[str, Any], password: str) -> bool:
     except (KeyError, ValueError, TypeError):
         return False
     return secrets.compare_digest(h.hex(), str(p.get('scrypt', '')))
+
+
+def verify_dummy_password(password: str) -> None:
+    """Spend one scrypt derivation slot for nonexistent-user logins."""
+    verify_password({'password': _DUMMY_PASSWORD_REC}, password)
 
 
 def validate_password(password: str) -> Optional[str]:
@@ -221,63 +238,74 @@ def _fail_key(ip: str, username: str) -> str:
     return f'{ip}|{(username or "").strip().lower()}'
 
 
+def _bump_guard_locked(table: Dict[str, List[int]], key: str,
+                       threshold: int, now: int, cap: int) -> None:
+    if len(table) >= cap and key not in table:
+        _make_room_locked(table, now, cap)
+    lock_until, count = table.get(key, (0, 0, 0))[:2]
+    if lock_until and lock_until <= now:
+        count = 0
+    count += 1
+    lock_until = now + LOCK_SECONDS if count >= threshold else 0
+    if lock_until:
+        count = 0
+    table[key] = [lock_until, count, now]
+
+
 def login_lockout_remaining(ip: str, username: str, now: Optional[int] = None) -> int:
-    """Seconds the (ip, username) pair is still locked out; 0 when free."""
+    """Seconds the (ip, username) pair or IP bucket is still locked out; 0 when free."""
     now = int(now or time.time())
     key = _fail_key(ip, username)
+    ip_key = str(ip or '')
+    best = 0
     with _login_lock:
-        entry = _login_fails.get(key)
-        if not entry:
-            return 0
-        lock_until = entry[0]
-        if lock_until > now:
-            return lock_until - now
-        if lock_until:
-            _login_fails.pop(key, None)
-    return 0
+        for table, k in ((_login_fails, key), (_ip_fails, ip_key)):
+            entry = table.get(k)
+            if not entry:
+                continue
+            lock_until = entry[0]
+            if lock_until > now:
+                best = max(best, lock_until - now)
+            elif lock_until:
+                table.pop(k, None)
+    return best
 
 
 def record_login_fail(ip: str, username: str, now: Optional[int] = None,
                       *, max_entries: Optional[int] = None) -> None:
     now = int(now or time.time())
     cap = LOGIN_FAILS_MAX if max_entries is None else max_entries
-    key = _fail_key(ip, username)
     with _login_lock:
-        if len(_login_fails) >= cap and key not in _login_fails:
-            if not _make_room_locked(now, cap):
-                return
-        lock_until, count = _login_fails.get(key, (0, 0, 0))[:2]
-        if lock_until and lock_until <= now:
-            count = 0
-        count += 1
-        lock_until = now + LOCK_SECONDS if count >= LOCK_THRESHOLD else 0
-        if lock_until:
-            count = 0
-        _login_fails[key] = [lock_until, count, now]
+        _bump_guard_locked(_login_fails, _fail_key(ip, username), LOCK_THRESHOLD, now, cap)
+        _bump_guard_locked(_ip_fails, str(ip or ''), IP_LOCK_THRESHOLD, now, cap)
 
 
-def _make_room_locked(now: int, cap: int = LOGIN_FAILS_MAX) -> bool:
-    """Free one slot in the guard table (caller holds _login_lock)."""
-    stale = [k for k, v in _login_fails.items()
+def _make_room_locked(table: Dict[str, List[int]], now: int, cap: int) -> None:
+    """Free one slot in a guard table (caller holds _login_lock)."""
+    stale = [k for k, v in table.items()
              if v[0] <= now and (v[2] if len(v) > 2 else 0) <= now - LOCK_SECONDS]
     for k in stale:
-        del _login_fails[k]
-    if len(_login_fails) < cap:
-        return True
+        del table[k]
+    if len(table) < cap:
+        return
     unlocked = [(v[2] if len(v) > 2 else 0, k)
-                for k, v in _login_fails.items() if v[0] <= now]
-    if not unlocked:
-        return False
-    del _login_fails[min(unlocked)[1]]
-    return True
+                for k, v in table.items() if v[0] <= now]
+    if unlocked:
+        del table[min(unlocked)[1]]
+        return
+    if table:
+        # All slots locked: evict earliest-expiring entry rather than disabling tracking.
+        del table[min((v[0], k) for k, v in table.items())[1]]
 
 
 def clear_login_fails(ip: str, username: str) -> None:
     with _login_lock:
         _login_fails.pop(_fail_key(ip, username), None)
+        _ip_fails.pop(str(ip or ''), None)
 
 
 def reset_login_guard() -> None:
     """Forget all in-process lockout counters (ops/test hook)."""
     with _login_lock:
         _login_fails.clear()
+        _ip_fails.clear()

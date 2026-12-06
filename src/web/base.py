@@ -92,7 +92,9 @@ class BaseShareHandler(BaseHTTPRequestHandler):
     def _send(self, code: int, body: bytes = b'', ctype: str = 'application/json',
               headers: dict | list | None = None) -> None:
         self.send_response(code)
-        self.send_header('Content-Type', ctype)
+        no_body = code in (204, 304) or 100 <= code < 200
+        if not no_body:
+            self.send_header('Content-Type', ctype)
         self.send_header('X-Content-Type-Options', 'nosniff')
         # Invite-only site: no page or subscription body belongs in a search
         # index (the edge-managed robots.txt allows search crawlers).
@@ -100,9 +102,10 @@ class BaseShareHandler(BaseHTTPRequestHandler):
         items = (headers or {}).items() if isinstance(headers, dict) else (headers or [])
         for k, v in items:
             self.send_header(k, v)
-        self.send_header('Content-Length', str(len(body)))
+        if not no_body:
+            self.send_header('Content-Length', str(len(body)))
         self.end_headers()
-        if body and self.command != 'HEAD':
+        if body and not no_body and self.command != 'HEAD':
             self.wfile.write(body)
 
     def _internal_error(self) -> None:

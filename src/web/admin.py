@@ -42,10 +42,17 @@ class AdminRoutesMixin:
         now = int(time.time())
         expiring = [u for u in records if u.get('status') == 'active'
                     and 0 < int(u.get('expire_ts') or 0) - now <= 7 * 86400]
-        near_quota = [u for u in records if u.get('status') == 'active'
-                      and int(u.get('quota_bytes') or 0) > 0
-                      and int(u.get('used_bytes', 0) or 0) * 100
-                      >= int(u['quota_bytes']) * 85]
+        near_quota = []
+        for u in records:
+            if u.get('status') != 'active':
+                continue
+            quota = int(u.get('quota_bytes') or 0)
+            if quota <= 0:
+                continue
+            probe = dict(u)
+            users.monthly_reset(probe, now)
+            if int(probe.get('used_bytes', 0) or 0) * 100 >= quota * 85:
+                near_quota.append(u)
         if q:
             records = [r for r in records
                        if q in str(r.get('username', '')).lower()
@@ -146,11 +153,21 @@ class AdminRoutesMixin:
             self._redirect('/admin?err=' + quote('系统繁忙，请稍后再试'))
             return
         user_id = rec['id']
-        tok_rec, plaintext = token_store.create_token(
-            token_store.token_file(), rec['username'], owner=rec['id'],
-            secret=users.load_secret())
-        users.update_user(users.users_file(), user_id,
-                          lambda r: r.update(token_id=tok_rec['id']))
+        tokens_path = token_store.token_file()
+        users_path = users.users_file()
+        with users.locked(users_path):
+            tok_rec, plaintext = token_store.create_token(
+                tokens_path, rec['username'], owner=user_id,
+                secret=users.load_secret())
+            try:
+                all_records = users.load(users_path)
+                created = users.find_by_id(all_records, user_id)
+                if created is not None:
+                    created['token_id'] = tok_rec['id']
+                    users.save(users_path, all_records)
+            except Exception:
+                token_store.revoke_by_id(tokens_path, tok_rec['id'])
+                raise
         self._audit(admin['username'], 'user.create', target=username,
                     quota_gb=quota_gb, expire_days=expire_days, reset_day=reset_day)
         url = f'{self._srv.pages.public_host()}/sub/{plaintext}'
@@ -202,7 +219,7 @@ class AdminRoutesMixin:
                             target=target['username'])
                 self._redirect('/admin?msg=' + quote(f'[{target["username"]}] 密码已重置，该用户登录已全部失效'))
             elif action == 'regen-token':
-                plaintext = self._rotate_user_token(target)
+                plaintext = self._rotate_user_token(target, actor=admin['username'])
                 url = f'{self._srv.pages.public_host()}/sub/{plaintext}'
                 body = self._srv.pages.reveal_page(
                     url, back='/admin', title_note=f'用户 {target["username"]} 的新订阅',

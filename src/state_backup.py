@@ -18,8 +18,11 @@ from __future__ import annotations
 import argparse
 import io
 import os
+import re
+import stat
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -80,17 +83,27 @@ def rotate_log_if_large(path: Path, max_bytes: int = LOG_MAX_BYTES,
     """Rename a grown log aside and start a fresh one (size cap for the
     append-only trails). Best-effort."""
     try:
-        if not path.exists() or path.stat().st_size < max_bytes:
+        if not path.exists():
+            return
+        st = path.stat()
+        if st.st_size < max_bytes:
             return
         rotated = path.with_suffix(path.suffix + f'.{time.strftime("%Y%m%d-%H%M%S")}')
         os.replace(path, rotated)
         path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
         os.close(fd)
-        prefix = path.name + '.'
-        olds = sorted(p for p in path.parent.iterdir()
-                      if p.name.startswith(prefix) and p != path)
-        for old in olds[:-keep]:
+        try:
+            os.chmod(path, FILE_MODE)
+            if hasattr(os, 'chown'):
+                os.chown(path, st.st_uid, st.st_gid)
+        except OSError:
+            pass
+        rot_re = re.compile(re.escape(path.name) + r'\.\d{8}-\d{6}$')
+        olds = sorted((p for p in path.parent.iterdir()
+                       if p != path and rot_re.match(p.name)),
+                      key=lambda p: p.name)
+        for old in (olds if keep <= 0 else olds[:-keep]):
             try:
                 old.unlink()
             except OSError:
@@ -101,8 +114,8 @@ def rotate_log_if_large(path: Path, max_bytes: int = LOG_MAX_BYTES,
 
 def restore(snapshot_path: Path, target: Optional[Path] = None,
             env: Optional[dict] = None) -> Path:
-    """Copy a snapshot back onto its live store path (atomic replace,
-    mode/ownership preserved). Returns the target path."""
+    """Copy a snapshot back onto its live store path (locked atomic replace,
+    mode/ownership preserved before swap). Returns the target path."""
     snap = Path(snapshot_path)
     if not snap.exists():
         raise FileNotFoundError(f'snapshot not found: {snap}')
@@ -114,16 +127,18 @@ def restore(snapshot_path: Path, target: Optional[Path] = None,
                 'snapshot outside backups/: pass --target explicitly')
         # <store>.<ts> -> <store> under the state dir
         target = base / snap.name.rsplit('.', 1)[0]
-    data = snap.read_bytes()
-    store_io.atomic_write_bytes(
-        target, data, mode=FILE_MODE, preserve_owner=False,
-        fsync=True, prefix=f'.{target.name}-restore-')
-    if hasattr(os, 'chown'):
+    with store_io.file_lock(target):
+        data = snap.read_bytes()
         try:
             st = snap.stat()
-            os.chown(target, st.st_uid, st.st_gid)
+            owner: Optional[tuple[int, int]] = (st.st_uid, st.st_gid)
+            mode = 0o600 if target.name == 'secret.key' else (stat.S_IMODE(st.st_mode) or FILE_MODE)
         except OSError:
-            pass
+            owner = None
+            mode = 0o600 if target.name == 'secret.key' else FILE_MODE
+        store_io.atomic_write_bytes(
+            target, data, mode=mode, preserve_owner=(owner is None),
+            owner=owner, fsync=True, prefix=f'.{target.name}-restore-')
     return target
 
 
@@ -146,12 +161,13 @@ def list_backups(env: Optional[dict] = None) -> List[Dict[str, Any]]:
 
 
 def _pack_into_tar(base: Path, tar: tarfile.TarFile,
-                   exclude_path: Optional[Path] = None) -> None:
+                   exclude_paths: Optional[set[Path]] = None) -> None:
     """Add live state files (excluding backups/ and logs/) into `tar`."""
+    excludes = {p.resolve() for p in (exclude_paths or ())}
     for p in sorted(base.rglob('*')):
         rel = p.relative_to(base)
         top = rel.parts[0] if rel.parts else ''
-        if top in ('backups', 'logs') or (exclude_path is not None and p == exclude_path):
+        if top in ('backups', 'logs') or p.resolve() in excludes:
             continue
         try:
             # unreadable entries (root-owned __pycache__, broken links)
@@ -164,7 +180,7 @@ def _pack_into_tar(base: Path, tar: tarfile.TarFile,
 
 def pack(env: Optional[dict] = None, out: Optional[Path] = None) -> Path:
     """Tar the live state (stores, logs, public render; excluding backups/
-    logs rotations) into a single archive for off-site copy."""
+    logs rotations) into a single 0600 archive via an atomic temp file."""
     env = env or os.environ
     base = state_dir(env)
     if out is None:
@@ -172,11 +188,19 @@ def pack(env: Optional[dict] = None, out: Optional[Path] = None) -> Path:
         out = bdir / f'state-pack-{time.strftime("%Y%m%d-%H%M%S")}.tar.gz'
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(out, 'w:gz') as t:
-        _pack_into_tar(base, t, exclude_path=out)
-    # The archive carries secret.key/tokens/users: owner-only regardless of
-    # umask or where --out points.
-    os.chmod(out, 0o600)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix='.pack-', suffix='.tar.gz.tmp', dir=str(out.parent))
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        os.chmod(tmp, 0o600)
+        with tarfile.open(tmp, 'w:gz') as t:
+            _pack_into_tar(base, t, exclude_paths={tmp, out})
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, out)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return out
 
 

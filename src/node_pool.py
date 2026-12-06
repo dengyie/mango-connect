@@ -195,6 +195,16 @@ class NodePool:
                     results = {n: ((ERROR, None) if o == FAIL else (o, d))
                                for n, (o, d) in results.items()}
                     breaker_tripped = True
+            else:
+                with self.lock:
+                    alive_in_batch = sum(
+                        1 for n in names
+                        if self.nodes.get(n, {}).get('status') == ALIVE
+                        and results.get(n, (None, None))[0] == FAIL)
+                if alive_in_batch >= CANARIES:
+                    results = {n: ((ERROR, None) if o == FAIL else (o, d))
+                               for n, (o, d) in results.items()}
+                    breaker_tripped = True
         changes: List[Tuple[str, str, str]] = []
         with self.lock:
             if breaker_tripped:

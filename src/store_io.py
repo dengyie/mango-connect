@@ -44,8 +44,16 @@ def file_lock(path: Path):
                 with open(lock_path, 'a', encoding='utf-8'):
                     yield
             return
-        f = open(lock_path, 'a', encoding='utf-8')
+        fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o660)
+        f = os.fdopen(fd, 'a', encoding='utf-8')
         try:
+            try:
+                os.chmod(lock_path, 0o660)
+                if hasattr(os, 'geteuid') and os.geteuid() == 0 and hasattr(os, 'chown'):
+                    ref = path.stat() if path.exists() else path.parent.stat()
+                    os.chown(lock_path, ref.st_uid, ref.st_gid)
+            except OSError:
+                pass
             _fcntl.flock(f, _fcntl.LOCK_EX)
             yield
         finally:
@@ -74,6 +82,7 @@ def atomic_write_bytes(
     mode: int = 0o640,
     preserve_owner: bool = True,
     owner_from_parent: bool = False,
+    owner: Optional[tuple[int, int]] = None,
     fsync: bool = True,
     prefix: str = '.tmp-',
     ensure_dir: bool = True,
@@ -90,7 +99,12 @@ def atomic_write_bytes(
                 f.flush()
                 os.fsync(f.fileno())
         os.chmod(tmp, mode)
-        if preserve_owner:
+        if owner is not None and hasattr(os, 'chown'):
+            try:
+                os.chown(tmp, int(owner[0]), int(owner[1]))
+            except (PermissionError, OSError):
+                pass
+        elif preserve_owner:
             _preserve_owner(tmp, path, owner_from_parent=owner_from_parent)
         os.replace(tmp, path)
     except BaseException:
@@ -105,6 +119,7 @@ def atomic_write_text(
     mode: int = 0o640,
     preserve_owner: bool = True,
     owner_from_parent: bool = False,
+    owner: Optional[tuple[int, int]] = None,
     fsync: bool = True,
     prefix: str = '.tmp-',
     ensure_dir: bool = True,
@@ -116,6 +131,7 @@ def atomic_write_text(
         mode=mode,
         preserve_owner=preserve_owner,
         owner_from_parent=owner_from_parent,
+        owner=owner,
         fsync=fsync,
         prefix=prefix,
         ensure_dir=ensure_dir,
@@ -161,7 +177,7 @@ class MtimeCache:
             st = path.stat()
         except OSError:
             return default() if callable(default) else default
-        stamp = (st.st_mtime_ns, st.st_size)
+        stamp = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
         pkey = self._key(path)
         with self._lock:
             hit = self._entries.get(pkey)
@@ -171,7 +187,7 @@ class MtimeCache:
             with file_lock(path):
                 try:
                     st = path.stat()
-                    stamp = (st.st_mtime_ns, st.st_size)
+                    stamp = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
                 except OSError:
                     return default() if callable(default) else default
                 value = loader(path)
@@ -187,7 +203,8 @@ class MtimeCache:
         except OSError:
             return
         with self._lock:
-            self._entries[self._key(path)] = ((st.st_mtime_ns, st.st_size), value)
+            self._entries[self._key(path)] = (
+                (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size), value)
 
     def invalidate(self, path: Optional[Path] = None) -> None:
         with self._lock:

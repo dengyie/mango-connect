@@ -174,7 +174,8 @@ def prune_subscriber_groups(groups: List[Any], drop: set, rules: List[Any]) -> L
         dead = {str(g.get('name')) for g in current
                 if isinstance(g, dict)
                 and g.get('type') in _AUTO_GROUP_TYPES
-                and 'DIRECT' in [str(m) for m in (g.get('proxies') or [])]
+                and not g.get('use')
+                and [str(m) for m in (g.get('proxies') or [])] == ['DIRECT']
                 and str(g.get('name')) not in rule_targets}
         dead -= removed
         if not dead:
@@ -239,13 +240,18 @@ def _is_private_server(server: str) -> bool:
         return False
 
 
+def _strip_prefix(name: str) -> str:
+    return name[len(NODE_PREFIX):] if name.startswith(NODE_PREFIX) else name
+
+
 def _unreachable_for_subscribers(proxies: List[Dict[str, Any]]) -> set:
-    """Self-built nodes a remote subscriber cannot reach (private server or
-    dialer chain ending in one)."""
+    """Nodes a remote subscriber cannot reach (private server or dialer chain
+    ending in one)."""
     by_name = {str(p.get('name')): p for p in proxies if isinstance(p, dict)}
+    relay_hops = {SUBSCRIBER_RELAY_GROUP, SUBSCRIBER_RELAY_MESH_NAME}
     bad: set = set()
     for name, p in by_name.items():
-        if not name.startswith('[自建]'):
+        if name in relay_hops:
             continue
         if _is_private_server(str(p.get('server') or '')):
             bad.add(name)
@@ -277,13 +283,15 @@ def apply_subscriber_relay(picked: List[Dict[str, Any]], *, relay: bool = True) 
         if name in (SUBSCRIBER_RELAY_GROUP, SUBSCRIBER_RELAY_MESH_NAME):
             keep.append(p)
             continue
-        if name.startswith('[自建]'):
-            if name in unreachable:
-                dropped += 1
-                continue
+        if name in unreachable:
+            dropped += 1
+            continue
+        if _strip_prefix(name).startswith('[自建]'):
             p.pop('dialer-proxy', None)
         elif relay:
             p['dialer-proxy'] = SUBSCRIBER_RELAY_MESH_GROUP
+        elif str(p.get('dialer-proxy') or '') in unreachable:
+            p.pop('dialer-proxy', None)
         keep.append(p)
     picked[:] = keep
     return dropped
@@ -346,10 +354,11 @@ def with_server_direct_rules(rules: List[Any], picked: List[Dict[str, Any]]) -> 
     head: List[str] = []
     for p in picked:
         name = str(p.get('name') or '')
+        base = _strip_prefix(name)
         direct_hop = (
             name in (SUBSCRIBER_RELAY_GROUP, SUBSCRIBER_RELAY_MESH_NAME)
-            or (name.startswith('[自建]') and not p.get('dialer-proxy'))
-            or name.startswith('[入口]')
+            or (base.startswith('[自建]') and not p.get('dialer-proxy'))
+            or base.startswith('[入口]')
         )
         if not direct_hop:
             continue

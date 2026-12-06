@@ -233,21 +233,41 @@ class ShareState:
                     user_path, _ = self.ensure_user_fresh(user)
                     if user_path.exists():
                         return user_path, False
+            except ValueError:
+                raise
             except Exception as e:
                 sys.stderr.write(
                     f'mango-share WARN per-user render failed for '
                     f'{user.get("username")}: {e!r}\n')
         return body_path, stale
 
-    def gateway_nodes(self) -> tuple:
+    def gateway_nodes(self, *, include_owner_only: bool = True) -> tuple:
         """Node rows for /nodes from the self-maintained pool (verdicts come
         from our own probes through the gateway, see node_pool):
         [{name,type,udp,status,alive,delay,checkedAt,fails,since}]. No
         server/uuid ever leaves. ([], error) while the pool has no verdicts."""
         snap = self.pool.snapshot()
-        info = {n['name']: n for n in gateway_probe.export_nodes(self.paths['source'])}
+        export_list = gateway_probe.export_nodes(self.paths['source'])
+        hidden: set[str] = set()
+        if not include_owner_only:
+            prefixes = tuple(p for p in render_public.OWNER_ONLY_PREFIXES if p)
+            if prefixes:
+                hidden.update(
+                    str(n['name']) for n in export_list
+                    if str(n['name']).startswith(prefixes))
+            if render_public.SUBSCRIBER_RELAY:
+                try:
+                    doc = const.yaml_load(self.paths['source'].read_text(encoding='utf-8')) or {}
+                    hidden.update(render_public._unreachable_for_subscribers(doc.get('proxies') or []))
+                except Exception:
+                    pass
+        info = {n['name']: n for n in export_list}
         rows = []
         for name, rec in snap.items():
+            if not include_owner_only and (
+                name in hidden or (prefixes and name.startswith(prefixes))
+            ):
+                continue
             status = rec['status']
             if status != node_pool.UNMANAGED and not rec.get('probed'):
                 status = 'pending'

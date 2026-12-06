@@ -124,8 +124,13 @@ class Handler(SubRoutesMixin, MemberRoutesMixin, AdminRoutesMixin, BaseShareHand
         path = urlsplit(self.path).path
         try:
             limit = 256 * 1024 if path == '/ingest/traffic' else 4096
+            cl_headers = self.headers.get_all('Content-Length') or []
+            if len(cl_headers) > 1:
+                self.close_connection = True
+                self._send(400, b'{"error":"bad content-length"}')
+                return
             try:
-                length = int(self.headers.get('Content-Length') or 0)
+                length = int(cl_headers[0]) if cl_headers else 0
             except ValueError:
                 self.close_connection = True
                 self._send(400, b'{"error":"bad content-length"}')
@@ -141,6 +146,10 @@ class Handler(SubRoutesMixin, MemberRoutesMixin, AdminRoutesMixin, BaseShareHand
                 self._send(413 if length > limit else 400, err)
                 return
             raw = self.rfile.read(length) if length else b''
+            if len(raw) != length:
+                self.close_connection = True
+                self._send(400, b'{"error":"incomplete body"}')
+                return
             if path == '/ingest/traffic':
                 self._post_ingest(raw)
                 return
@@ -175,10 +184,25 @@ def main() -> int:
         start_pool_worker()
     start_clients_worker()
     srv = ThreadingHTTPServer((args.listen, args.port), Handler)
-    srv.daemon_threads = True
+    srv.daemon_threads = False
+
+    stop_rfd, stop_wfd = os.pipe()
+    os.set_blocking(stop_wfd, False)
+
+    def _shutdown_watcher() -> None:
+        try:
+            os.read(stop_rfd, 1)
+        except OSError:
+            return
+        srv.shutdown()
+
+    threading.Thread(target=_shutdown_watcher, name='shutdown-watcher', daemon=True).start()
 
     def _stop(_signum: int, _frame: Any) -> None:
-        threading.Thread(target=srv.shutdown, daemon=True).start()
+        try:
+            os.write(stop_wfd, b'x')
+        except OSError:
+            pass
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, _stop)
@@ -187,6 +211,11 @@ def main() -> int:
     try:
         srv.serve_forever()
     finally:
+        for fd in (stop_wfd, stop_rfd):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         srv.server_close()
     return 0
 

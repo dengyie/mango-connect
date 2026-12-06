@@ -26,11 +26,13 @@ try:  # imported as package (src.ingress) during tests
 except ImportError:  # imported top-level with src/ on sys.path
     from users import _node_uuid
 
-ENTRY_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+ENTRY_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")
 VALID_PROTOCOLS = {"vless_reality", "hysteria2"}
-PUBLIC_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
-SHORT_ID_RE = re.compile(r"^[0-9a-fA-F]{0,16}$")
-HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
+PUBLIC_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{43}\Z")
+SHORT_ID_RE = re.compile(r"^[0-9a-fA-F]{0,16}\Z")
+HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\Z")
+REGION_RE = re.compile(r"^[A-Za-z0-9 _-]{0,32}\Z")
+_MAX_MANIFEST_BYTES = 512 * 1024
 
 
 @dataclass
@@ -128,12 +130,12 @@ def _validate_entry(entry: Any) -> bool:
         return False
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
         return False
-    if not isinstance(server, str):
+    if not isinstance(server, str) or server != server.strip() or not HOST_RE.match(server):
         return False
-    server = server.strip()
-    if not HOST_RE.match(server):
+    if not isinstance(sni, str) or sni != sni.strip() or not HOST_RE.match(sni):
         return False
-    if not isinstance(sni, str) or not sni:
+    region = entry.get("region")
+    if region is not None and (not isinstance(region, str) or not REGION_RE.match(region)):
         return False
 
     if protocol == "vless_reality":
@@ -200,8 +202,8 @@ def fetch_manifest(
     if cache is not None and current - cache[1] < cfg.share_backbone_ttl:
         return cache[0], "fresh", "cache_hit"
 
-    url = (f"{cfg.share_backbone_api_base}/v1/backbone/entries"
-           "?service=backbone&limit=100")
+    api_base = str(cfg.share_backbone_api_base or "").rstrip("/")
+    url = f"{api_base}/v1/backbone/entries?service=backbone&limit=100"
     headers = {
         "Authorization": f"Bearer {cfg.share_backbone_token}",
         "Accept": "application/json",
@@ -213,15 +215,21 @@ def fetch_manifest(
 
             request = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(request, timeout=cfg.share_backbone_timeout) as response:
-                raw = response.read()
+                raw = response.read(_MAX_MANIFEST_BYTES + 1)
         else:
             response = urlopen(url, headers=headers, timeout=cfg.share_backbone_timeout)
             try:
-                raw = response.read()
+                try:
+                    raw = response.read(_MAX_MANIFEST_BYTES + 1)
+                except TypeError:
+                    raw = response.read()
             finally:
                 close_fn = getattr(response, "close", None)
                 if callable(close_fn):
                     close_fn()
+
+        if len(raw) > _MAX_MANIFEST_BYTES:
+            raise ValueError("manifest too large")
 
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8")

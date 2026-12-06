@@ -10,7 +10,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import store_io
 
@@ -171,12 +171,16 @@ _HEX64 = re.compile(r'^[0-9a-f]{64}$')
 def _safe_asset_url(url: str, prefix: str) -> bool:
     if not url.startswith(prefix):
         return False
-    if any(ch.isspace() or ord(ch) < 32 for ch in url):
+    if '\\' in url or any(ch.isspace() or ord(ch) < 32 for ch in url):
         return False
     parts = urlsplit(url)
+    expected = urlsplit(prefix)
+    if parts.scheme != 'https' or parts.netloc != expected.netloc:
+        return False
     if parts.query or parts.fragment:
         return False
-    return '..' not in parts.path.split('/')
+    decoded_segs = unquote(parts.path).split('/')
+    return '..' not in decoded_segs and not any('\\' in s for s in decoded_segs)
 
 
 def sanitize_manifest(data: Any, base_url: str) -> Dict[str, Any]:

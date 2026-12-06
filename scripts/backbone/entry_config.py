@@ -22,21 +22,27 @@ from users import load as load_users, _node_uuid
 
 
 def parse_listen_addr(addr: str) -> tuple[str, int]:
-    """Parse host:port or port-only string (e.g. 0.0.0.0:443 or :443 or 443)."""
+    """Parse host:port or port-only string (e.g. 0.0.0.0:443, [::]:443, :443, 443)."""
     addr = addr.strip()
     if ':' in addr:
         host, port_str = addr.rsplit(':', 1)
-        host = host.strip() or '0.0.0.0'
+        host = host.strip().strip('[]') or '0.0.0.0'
         port = int(port_str)
     else:
         host = '0.0.0.0'
         port = int(addr)
+    if not 1 <= port <= 65535:
+        raise ValueError(f'port out of range: {port}')
     return host, port
 
 
 def generate(users_records: List[Dict[str, Any]], args: argparse.Namespace) -> Dict[str, Any]:
     """Generate sing-box configuration fragment dictionary."""
     listen_host, listen_port = parse_listen_addr(args.listen_addr)
+    if args.listen_addr == '0.0.0.0:443' and getattr(args, 'port', 443) != 443:
+        listen_port = int(args.port)
+        if not 1 <= listen_port <= 65535:
+            raise ValueError(f'port out of range: {listen_port}')
     entry_id = args.entry_id
     protocol = args.protocol
 
@@ -73,7 +79,6 @@ def generate(users_records: List[Dict[str, Any]], args: argparse.Namespace) -> D
         "listen": listen_host,
         "listen_port": listen_port,
         "users": sb_users,
-        "udp": True,
     }
 
     if protocol == 'vless_reality':
@@ -107,8 +112,12 @@ def generate(users_records: List[Dict[str, Any]], args: argparse.Namespace) -> D
         "inbounds": [inbound],
         "experimental": {
             "v2ray_api": {
-                "enabled": True,
-                "listen": "127.0.0.1:8081"
+                "listen": "127.0.0.1:10085",
+                "stats": {
+                    "enabled": True,
+                    "inbounds": [f"ingress-{entry_id}"],
+                    "users": [u["name"] for u in sb_users],
+                },
             }
         }
     }

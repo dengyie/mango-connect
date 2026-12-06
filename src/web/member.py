@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from typing import Optional
 from urllib.parse import parse_qs, quote, urlsplit
 
 import clients
@@ -44,22 +45,22 @@ class MemberRoutesMixin:
             self._audit(user['username'], 'token.provision', target=user['username'])
         return fresh
 
-    def _rotate_user_token(self, user: dict) -> str:
+    def _rotate_user_token(self, user: dict, *, actor: Optional[str] = None) -> str:
         with users.locked(users.users_file()):
             records = users.load(users.users_file())
             target = users.find_by_id(records, user['id'])
+            if target is None:
+                raise KeyError(f'user not found: {user.get("id")}')
             tokens_path = token_store.token_file()
-            if target is not None:
-                old_id = str(target.get('token_id') or '')
-                if old_id:
-                    token_store.revoke_by_id(tokens_path, old_id)
+            old_id = str(target.get('token_id') or '')
+            if old_id:
+                token_store.revoke_by_id(tokens_path, old_id)
             rec, plaintext = token_store.create_token(
-                tokens_path, user['username'], owner=str(user['id']),
+                tokens_path, target['username'], owner=str(target['id']),
                 secret=users.load_secret())
-            if target is not None:
-                target['token_id'] = rec['id']
-                users.save(users.users_file(), records)
-        self._audit(user['username'], 'token.regen', target=user['username'])
+            target['token_id'] = rec['id']
+            users.save(users.users_file(), records)
+        self._audit(actor or user['username'], 'token.regen', target=user['username'])
         return plaintext
 
     def _serve_home(self) -> None:
@@ -106,7 +107,8 @@ class MemberRoutesMixin:
             return
         tok, setc = self._csrf_pair()
         state = self._srv.STATE
-        nodes, err = state.gateway_nodes()
+        is_admin = user.get('role') == 'admin'
+        nodes, err = state.gateway_nodes(include_owner_only=is_admin)
         meta = state.read_meta()
         html_body = self._srv.pages.nodes_page(
             nodes, err, active='nodes',
@@ -121,11 +123,21 @@ class MemberRoutesMixin:
             self._send(401, json.dumps({'error': 'login required'}).encode())
             return
         state = self._srv.STATE
-        nodes, err = state.gateway_nodes()
+        is_admin = user.get('role') == 'admin'
+        nodes, err = state.gateway_nodes(include_owner_only=is_admin)
         if not nodes and err:
             self._send(503, json.dumps({'error': err}).encode())
             return
-        counts = state.pool.counts()
+        if is_admin:
+            counts = state.pool.counts()
+        else:
+            counts = {k: 0 for k in (
+                node_pool.ALIVE, node_pool.SUSPECT,
+                node_pool.DEAD, node_pool.UNMANAGED)}
+            for n in nodes:
+                st = n.get('status')
+                if st in counts:
+                    counts[st] += 1
         payload = {
             'ok': True, 'nodes': nodes,
             'fetchedAt': int(time.time()),
@@ -286,17 +298,12 @@ class MemberRoutesMixin:
             return
         records = users.load_cached(users.users_file())
         rec = users.find_by_username(records, username)
-        if rec is None:
-            users.record_login_fail(ip, username)
-            self._srv.constant_delay()
-            body = self._srv.pages.login_page(
-                self._field(form, 'csrf'),
-                error='用户名或密码错误', username=username).encode('utf-8')
-            self._send(401, body, ctype='text/html; charset=utf-8',
-                       headers=[('Cache-Control', 'no-store'), *_html_security_headers()])
-            return
         try:
-            password_ok = users.verify_password(rec, password)
+            if rec is None:
+                users.verify_dummy_password(password)
+                password_ok = False
+            else:
+                password_ok = users.verify_password(rec, password)
         except users.ScryptBusy:
             body = self._srv.pages.login_page(
                 self._field(form, 'csrf'),
@@ -304,7 +311,7 @@ class MemberRoutesMixin:
             self._send(429, body, ctype='text/html; charset=utf-8',
                        headers=[('Cache-Control', 'no-store'), *_html_security_headers()])
             return
-        if not password_ok:
+        if rec is None or not password_ok:
             users.record_login_fail(ip, username)
             self._srv.constant_delay()
             body = self._srv.pages.login_page(

@@ -96,6 +96,8 @@ def download(url: str, dest: Path, size: int, digest: str, attempts: int = 3) ->
                     block = r.read(CHUNK)
                     if not block:
                         break
+                    if got + len(block) > size:
+                        raise ValueError(f'oversized stream > {size}')
                     f.write(block)
                     h.update(block)
                     got += len(block)
@@ -161,6 +163,10 @@ def mirror_app(app: 'clients.App', root: Path, base_url: str,
     os.chmod(vdir.parent, 0o755)
     for aid, a in picked.items():
         name, size = str(a['name']), int(a.get('size') or 0)
+        dl_url = str(a.get('browser_download_url') or '')
+        gh_prefix = f'https://github.com/{app.repo}/releases/download/'
+        if size <= 0 or not clients._safe_asset_url(dl_url, gh_prefix):
+            raise ValueError(f'unsafe or invalid asset metadata for {app.key}/{name}')
         dest = vdir / name
         old = prev_assets.get(aid) or {}
         want = str(a.get('digest') or '')
@@ -175,14 +181,14 @@ def mirror_app(app: 'clients.App', root: Path, base_url: str,
             sha = sha256_file(dest)
             if want.startswith('sha256:') and want.split(':', 1)[1].lower() != sha:
                 log(f'  {name}: on-disk copy fails GitHub digest, re-downloading')
-                sha = download(str(a['browser_download_url']), dest, size, want)
+                sha = download(dl_url, dest, size, want)
         else:
             log(f'  fetch {app.key}/{tag}/{name} ({clients.fmt_size(size)})')
-            sha = download(str(a['browser_download_url']), dest, size, str(a.get('digest') or ''))
+            sha = download(dl_url, dest, size, str(a.get('digest') or ''))
         entry['assets'][aid] = {
             'name': name, 'size': size, 'sha256': sha,
             'url': f'{base_url}/{app.key}/{tag}/{name}',
-            'github_url': str(a['browser_download_url']),
+            'github_url': dl_url,
         }
     sums = ''.join(f'{v["sha256"]}  {v["name"]}\n'
                    for v in sorted(entry['assets'].values(), key=lambda v: v['name']))

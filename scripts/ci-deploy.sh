@@ -14,13 +14,14 @@
 # durable state volume so it survives container rebuilds. Update it by hand:
 #   install -m 0755 -D scripts/ci-deploy.sh <state>/ci/ci-deploy.sh
 #
-# The tarball may only contain src/*.py, scripts/** and assets/brand/*; state
+# The tarball may only contain src/**, scripts/** and assets/brand/**; state
 # (tokens/users/secret.key/logs) is never touched.
 set -euo pipefail
 
 # <state>/ci/ci-deploy.sh -> <state>
 STATE=${SHARE_STATE_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)}
 PROGRAM=${SHARE_SUPERVISOR_PROGRAM:-mango-share}
+EXTRA_PROGRAMS=${SHARE_EXTRA_PROGRAMS:-relay-meter}
 SERVICE_USER=${SHARE_SERVICE_USER:-zdashboard}
 PYTHON=${SHARE_PYTHON:-/opt/mamba/bin/python3}
 HEALTH_URL=${SHARE_HEALTH_URL:-http://127.0.0.1:2054/health}
@@ -38,9 +39,12 @@ health() {
 
 status() {
   supervisorctl status "$PROGRAM" || true
+  for p in $EXTRA_PROGRAMS; do
+    supervisorctl status "$p" 2>/dev/null | grep -v 'no such process' || true
+  done
   echo "release: $(cat "$STATE/.release" 2>/dev/null || echo unknown)"
   if health; then echo "health: ok"; else echo "health: FAIL"; fi
-  ls -1dt "$STATE"/rollback/ci-* 2>/dev/null | head -n "$KEEP_BACKUPS" | sed 's/^/backup: /'
+  { ls -1dt "$STATE"/rollback/ci-* 2>/dev/null | head -n "$KEEP_BACKUPS" | sed 's/^/backup: /'; } || true
 }
 
 deploy() {
@@ -55,15 +59,31 @@ deploy() {
   head -c $((MAX_BYTES + 1)) > "$work/release.tar.gz"
   [[ $(stat -c %s "$work/release.tar.gz") -le $MAX_BYTES ]] || die "release larger than $MAX_BYTES bytes"
 
-  # Whitelist every member BEFORE extracting: no absolute paths, no '..', no
-  # links, nothing outside the three deployable trees.
+  # Whitelist every member BEFORE extracting using tarfile (handles whitespace safely).
   local bad
-  bad=$(tar -tzvf "$work/release.tar.gz" | awk '
-    { type = substr($1, 1, 1); name = $NF }
-    type != "-" && type != "d" { print "non-regular: " name; next }
-    name ~ /^\// || name ~ /(^|\/)\.\.(\/|$)/ { print "unsafe path: " name; next }
-    name !~ /^(src|scripts|assets\/brand)(\/|$)/ { print "outside whitelist: " name }
-  ')
+  bad=$(PYTHONDONTWRITEBYTECODE=1 "$PYTHON" -c '
+import posixpath, sys, tarfile
+
+with tarfile.open(sys.argv[1], "r:gz") as tf:
+    for m in tf.getmembers():
+        raw = m.name
+        if not (m.isreg() or m.isdir()):
+            print(f"non-regular: {raw!r}")
+            continue
+        if raw.startswith("/") or "\\" in raw or any(ord(c) < 32 or ord(c) == 127 for c in raw):
+            print(f"unsafe path: {raw!r}")
+            continue
+        norm = posixpath.normpath(raw.rstrip("/"))
+        parts = [p for p in norm.split("/") if p]
+        if not parts or ".." in parts or norm.startswith("/"):
+            print(f"unsafe path: {raw!r}")
+            continue
+        if norm in ("src", "scripts", "assets", "assets/brand"):
+            continue
+        if norm.startswith(("src/", "scripts/", "assets/brand/")):
+            continue
+        print(f"outside whitelist: {raw!r}")
+' "$work/release.tar.gz") || die "invalid release tarball"
   [[ -z $bad ]] || die "rejected release:"$'\n'"$bad"
 
   mkdir "$work/new"
@@ -76,15 +96,13 @@ import ast, pathlib, sys
 for p in sorted(pathlib.Path(sys.argv[1]).rglob("*.py")):
     ast.parse(p.read_text(encoding="utf-8"), str(p))
 ' "$work/new/src" || die "release does not parse"
-  # Import the whole module graph from the STAGED tree with the production
-  # env: a half-synced module set (missing symbol between files) fails here,
-  # not after the restart.
+  # Import the whole module graph from the STAGED tree with production env.
   ( cd "$work/new/src" && SHARE_STATE_DIR="$STATE" PYTHONDONTWRITEBYTECODE=1 "$PYTHON" -c '
 import sys; sys.path.insert(0, ".")
 for m in ("share_constants", "store_io", "state_backup", "auth", "users_cli",
           "users", "tokens", "notify", "usage_stats", "relay_usage",
-          "format_converters", "render_rules", "render_public", "ingress",
-          "node_pool", "clients", "sync_exclude", "gateway_probe",
+          "format_converters", "converters", "render_rules", "render_public",
+          "ingress", "node_pool", "clients", "sync_exclude", "gateway_probe",
           "share_state", "pages", "server"):
     __import__(m)
 ' ) || die "release does not import"
@@ -96,8 +114,7 @@ for m in ("share_constants", "store_io", "state_backup", "auth", "users_cli",
   for d in src scripts assets; do
     [[ -d $STATE/$d ]] && cp -a "$STATE/$d" "$backup/"
   done
-  # A rollback that restores nothing would turn a bad release into an
-  # outage: refuse to deploy without a usable backup.
+  find "$backup/src" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
   [[ -f $backup/src/server.py ]] || die "backup $backup has no src/server.py; refusing to deploy"
   log "backup -> $backup"
 
@@ -106,24 +123,44 @@ for m in ("share_constants", "store_io", "state_backup", "auth", "users_cli",
     for d in src scripts assets/brand; do
       [[ -d $from/$d ]] || continue
       mkdir -p "$STATE/$d"
-      # Per-file rename into place: a running bash/python never reads a
-      # half-written file, and files absent from the release are removed only
-      # for src/*.py (stale modules shadow nothing else).
-      (cd "$from/$d" && find . -type f) | while read -r f; do
+      while IFS= read -r f; do
         mkdir -p "$STATE/$d/$(dirname "$f")"
-        cp "$from/$d/$f" "$STATE/$d/$f.ci-new"
-        mv -f "$STATE/$d/$f.ci-new" "$STATE/$d/$f"
-      done
+        if cp "$from/$d/$f" "$STATE/$d/$f.ci-new"; then
+          mv -f "$STATE/$d/$f.ci-new" "$STATE/$d/$f"
+        else
+          rm -f "$STATE/$d/$f.ci-new"
+          return 1
+        fi
+      done < <(cd "$from/$d" && find . -type f)
     done
     if [[ -d $from/src ]]; then
-      (cd "$STATE/src" && find . -type f -name '*.py') | while read -r f; do
+      while IFS= read -r f; do
         [[ -f $from/src/$f ]] || rm -f "$STATE/src/$f"
-      done
-      find "$STATE/src" -type d -empty -delete 2>/dev/null || true
+      done < <(cd "$STATE/src" && find . -type f -name '*.py')
+      find "$STATE/src" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+      find "$STATE/src" -type f \( -name '*.pyc' -o -name '*.ci-new' \) -delete 2>/dev/null || true
+      find "$STATE/src" -mindepth 1 -type d -empty -delete 2>/dev/null || true
     fi
+    find "$STATE/scripts" "$STATE/assets" -type f -name '*.ci-new' -delete 2>/dev/null || true
     chown -R root:"$SERVICE_USER" "$STATE/src" "$STATE/assets"
+    find "$STATE/src" "$STATE/assets" -type d -exec chmod 0755 {} +
     find "$STATE/src" "$STATE/assets" -type f -exec chmod 0644 {} +
     find "$STATE/scripts" -type f -name '*.sh' -exec chmod 0755 {} +
+  }
+
+  restart_companions() {
+    local p out
+    for p in $EXTRA_PROGRAMS; do
+      out=$(supervisorctl status "$p" 2>&1 || true)
+      if [[ "$out" == *"no such process"* ]] || [[ -z "$out" ]]; then
+        continue
+      fi
+      log "restarting companion $p"
+      supervisorctl restart "$p" >/dev/null || return 1
+      sleep 1
+      supervisorctl status "$p" 2>/dev/null | grep -q 'RUNNING' || return 1
+    done
+    return 0
   }
 
   restart_and_wait() {
@@ -131,7 +168,10 @@ for m in ("share_constants", "store_io", "state_backup", "auth", "users_cli",
     local i
     for i in $(seq 1 20); do
       sleep 1.5
-      health && return 0
+      if health; then
+        restart_companions && return 0
+        return 1
+      fi
     done
     return 1
   }
@@ -139,7 +179,8 @@ for m in ("share_constants", "store_io", "state_backup", "auth", "users_cli",
   rollback() {
     log "$1 - rolling back to $backup"
     supervisorctl tail "$PROGRAM" stderr 2>/dev/null | tail -20 || tail -20 "$STATE/logs/mango-share.log" || true
-    find "$STATE/src" -type f -name '*.py' -delete 2>/dev/null || true
+    find "$STATE/src" \( -name '*.py' -o -name '*.pyc' -o -name '*.ci-new' \) -type f -delete 2>/dev/null || true
+    find "$STATE/src" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
     install_tree "$backup" || log "restoring backup files failed"
     if restart_and_wait; then
       log "rollback healthy"
@@ -149,9 +190,13 @@ for m in ("share_constants", "store_io", "state_backup", "auth", "users_cli",
     exit 1
   }
 
-  # A failure halfway through the copy (disk full, NFS hiccup) leaves a mixed
-  # tree: roll back instead of letting `set -e` exit with it in place.
-  ( set -e; install_tree "$work/new" ) || rollback "install failed"
+  local install_rc
+  set +e
+  ( set -euo pipefail; install_tree "$work/new" )
+  install_rc=$?
+  set -e
+  [[ $install_rc -eq 0 ]] || rollback "install failed"
+
   log "restarting $PROGRAM"
   if restart_and_wait; then
     echo "$sha" > "$STATE/.release.ci-new" && mv -f "$STATE/.release.ci-new" "$STATE/.release"
@@ -173,7 +218,14 @@ set -f
 set -- ${SSH_ORIGINAL_COMMAND:-${*:-status}}
 set +f
 case "${1:-status}" in
-  deploy) [[ $# -eq 2 ]] || die "usage: deploy <sha>"; deploy "$2" ;;
-  status) status ;;
-  *) die "unsupported command: $1 (allowed: deploy <sha>, status)" ;;
+  deploy)
+    [[ $# -eq 2 ]] || die "usage: deploy <sha>"
+    deploy "$2"
+    ;;
+  status)
+    status
+    ;;
+  *)
+    die "unsupported command: ${1:-}"
+    ;;
 esac

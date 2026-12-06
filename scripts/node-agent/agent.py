@@ -109,7 +109,7 @@ def _read_varint(buf: bytes, pos: int) -> Tuple[int, int]:
         if not b & 0x80:
             return result, pos
         shift += 7
-        if shift > 70:
+        if shift >= 70:
             raise ValueError('varint too long')
 
 
@@ -121,6 +121,8 @@ def _parse_stat(buf: bytes) -> Tuple[str, int]:
         field, wire = tag >> 3, tag & 0x07
         if wire == 2:
             ln, pos = _read_varint(buf, pos)
+            if pos + ln > len(buf):
+                raise ValueError('truncated length-delimited field')
             chunk = buf[pos:pos + ln]
             pos += ln
             if field == 1:
@@ -128,7 +130,7 @@ def _parse_stat(buf: bytes) -> Tuple[str, int]:
         elif wire == 0:
             v, pos = _read_varint(buf, pos)
             if field == 2:
-                value = v
+                value = v - (1 << 64) if v >= (1 << 63) else v
         elif wire == 1:
             if pos + 8 > len(buf):
                 raise ValueError('truncated fixed64')
@@ -149,24 +151,39 @@ def parse_query_stats_response(body: bytes) -> Dict[str, Tuple[int, int]]:
     while pos < len(body):
         tag, pos = _read_varint(body, pos)
         field, wire = tag >> 3, tag & 0x07
-        if wire != 2:
+        if wire == 2:
+            ln, pos = _read_varint(body, pos)
+            if pos + ln > len(body):
+                raise ValueError('truncated length-delimited field')
+            chunk = body[pos:pos + ln]
+            pos += ln
+            if field == 1:
+                name, value = _parse_stat(chunk)
+                if value <= 0:
+                    continue
+                m = _COUNTER_RE.match(name)
+                if not m:
+                    continue  # inbound/outbound counters are not per-user
+                user, direction = m.group('user'), m.group('dir')
+                prev = stats.get(user, (0, 0))
+                up, down = prev[0], prev[1]
+                if direction == 'uplink':
+                    up += value
+                else:
+                    down += value
+                stats[user] = (up, down)
+        elif wire == 0:
+            _, pos = _read_varint(body, pos)
+        elif wire == 1:
+            if pos + 8 > len(body):
+                raise ValueError('truncated fixed64')
+            pos += 8
+        elif wire == 5:
+            if pos + 4 > len(body):
+                raise ValueError('truncated fixed32')
+            pos += 4
+        else:
             raise ValueError(f'unsupported wire type {wire}')
-        ln, pos = _read_varint(body, pos)
-        chunk = body[pos:pos + ln]
-        pos += ln
-        if field == 1:
-            name, value = _parse_stat(chunk)
-            m = _COUNTER_RE.match(name)
-            if not m:
-                continue  # inbound/outbound counters are not per-user
-            user, direction = m.group('user'), m.group('dir')
-            prev = stats.get(user, (0, 0))
-            up, down = prev[0], prev[1]
-            if direction == 'uplink':
-                up += value
-            else:
-                down += value
-            stats[user] = (up, down)
     return stats
 
 
@@ -209,10 +226,13 @@ def post_ingest(base: str, token: str, node: str,
     try:
         with urllib.request.urlopen(req, timeout=POST_TIMEOUT) as resp:
             status = int(getattr(resp, 'status', 200) or 200)
-            detail = resp.read(4096).decode('utf-8', 'replace')
+            detail = resp.read(128 * 1024).decode('utf-8', 'replace')
     except urllib.error.HTTPError as e:
         status = int(e.code)
-        detail = (e.read(256) if hasattr(e, 'read') else b'').decode('utf-8', 'replace')
+        try:
+            detail = (e.read(256) if hasattr(e, 'read') else b'').decode('utf-8', 'replace')
+        finally:
+            e.close()
         if meta is not None:
             meta['status'] = status
         return 0, f'HTTP {status}: {detail[:120]}'
@@ -325,7 +345,7 @@ def drain_pending(base: str, token: str, node: str,
     size = shard_size if shard_size is not None else _env_int(
         'AGENT_SHARD_SIZE', DEFAULT_SHARD_SIZE)
     summary: Dict[str, Any] = {'files': 0, 'sent': 0, 'failed': 0,
-                               'accepted': 0, 'skipped': 0,
+                               'quarantined': 0, 'accepted': 0, 'skipped': 0,
                                'http': [], 'error': ''}
     for path in pending_files(state_dir):
         summary['files'] += 1
@@ -333,9 +353,9 @@ def drain_pending(base: str, token: str, node: str,
         if data is None:
             # Quarantine, never wedge: a corrupt file would otherwise block
             # this drain forever at the same path, the backlog never clears
-            # and collection is eventually gated off entirely. Atomic writes
-            # make this rare, but disk editorializing shouldn't be fatal.
+            # and collection is eventually gated off entirely.
             summary['failed'] += 1
+            summary['quarantined'] += 1
             summary['error'] = f'corrupt pending file {path.name}; quarantined'
             try:
                 path.rename(path.with_name(
@@ -356,6 +376,15 @@ def drain_pending(base: str, token: str, node: str,
         if err:
             summary['failed'] += 1
             summary['error'] = err
+            if meta.get('status') in (400, 413):
+                # Permanent client rejection (malformed/oversized): quarantine rather than wedging.
+                summary['quarantined'] += 1
+                try:
+                    path.rename(path.with_name(
+                        path.name.replace(PENDING_PREFIX, 'rejected-', 1)))
+                except OSError:
+                    pass
+                continue
             break
         try:
             path.unlink()
@@ -406,11 +435,13 @@ def run_cycle(channel: Any, base: str, token: str, node: str,
         drain = drain_pending(base, token, node, state_dir, size, now=now)
         result['drained'] = drain['sent']
         result['accepted'] += drain['accepted']
+        result['skipped'] += int(drain.get('skipped') or 0)
         result['failed'] += drain['failed']
         result['http'].extend(drain['http'])
         if drain['error']:
             result['error'] = drain['error']
-        _record_backoff(drain['ok'], now, interval)
+        transient_fail = drain['failed'] > drain.get('quarantined', 0)
+        _record_backoff(not transient_fail, now, interval)
 
     backlog = len(pending_files(state_dir))
     result['backlog'] = backlog

@@ -250,7 +250,10 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
         public_rules = list(doc.get('rules') or [])
         drop, _, _ = plan_drop(proxies, public_rules, exclude, pool_dead)
         picked = select_nodes_full(proxies, sorted(drop))
-        public_groups = prune_groups(doc.get('proxy-groups') or [], drop)
+        kept_names = {p['name'] for p in picked}
+        source_names = {str(p['name']) for p in proxies if isinstance(p, dict) and p.get('name')}
+        public_groups = prune_groups(
+            doc.get('proxy-groups') or [], drop | (source_names - kept_names))
     else:
         picked = select_nodes(proxies, whitelist, exclude + pool_dead)
         public_groups, public_rules = None, None
@@ -272,20 +275,15 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
             picked.append(relay_node_for(user_name, str(relay_cred)))
             picked.append(relay_mesh_node_for(user_name, str(relay_cred)))
             relay_added = True
+        pre_relay_names = {p['name'] for p in picked}
         relay_dropped = apply_subscriber_relay(picked, relay=relay_added)
         names = [p['name'] for p in picked]
         if not names:
             raise ValueError('render produced zero nodes; refusing to publish an empty subscription')
         if relay_dropped:
+            dropped_by_relay = pre_relay_names - set(names)
             final_groups = prune_subscriber_groups(
-                public_groups or [], _unreachable_for_subscribers(proxies), final_rules or [])
-        if relay_added:
-            match_target = _match_target(final_rules or [])
-            for g in final_groups or []:
-                if (isinstance(g, dict) and isinstance(g.get('proxies'), list)
-                        and g.get('name') == match_target
-                        and SUBSCRIBER_RELAY_MESH_GROUP not in g['proxies']):
-                    g['proxies'].append(SUBSCRIBER_RELAY_MESH_GROUP)
+                public_groups or [], dropped_by_relay, final_rules or [])
 
     ingress_group: Optional[Dict[str, Any]] = None
     if user_credentials is not None and ingress_entries:
@@ -298,8 +296,9 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
         ingress_group = _ingress.build_group(ingress_names)
 
     if scope != 'full':
+        relay_hops = {SUBSCRIBER_RELAY_GROUP, SUBSCRIBER_RELAY_MESH_NAME}
         auto = dict(PUBLIC_GROUPS[1])
-        auto['proxies'] = names
+        auto['proxies'] = [n for n in names if n not in relay_hops]
         proxy_grp = dict(PUBLIC_GROUPS[0])
         proxy_grp['proxies'] = ['AUTO', 'DIRECT']
         final_groups = [proxy_grp, auto]
@@ -309,6 +308,12 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
         if not any(isinstance(g, dict) and g.get('name') == SUBSCRIBER_RELAY_MESH_GROUP
                    for g in (final_groups or [])):
             final_groups = (final_groups or []) + [relay_pool_group_for()]
+        match_target = _match_target(final_rules or [])
+        for g in final_groups or []:
+            if (isinstance(g, dict) and isinstance(g.get('proxies'), list)
+                    and g.get('name') == match_target
+                    and SUBSCRIBER_RELAY_MESH_GROUP not in g['proxies']):
+                g['proxies'].append(SUBSCRIBER_RELAY_MESH_GROUP)
 
     if ingress_group is not None:
         if not any(isinstance(g, dict) and g.get('name') == ingress_group['name']

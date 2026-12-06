@@ -94,6 +94,7 @@ def save(path: Path, records: List[Dict[str, Any]]) -> None:
         json.dumps(records, ensure_ascii=False, indent=2) + '\n',
         mode=TOKEN_MODE,
         preserve_owner=True,
+        owner_from_parent=True,
         fsync=True,
         prefix='tokens-',
     )
@@ -141,8 +142,12 @@ def touch(rec: Dict[str, Any], path: Path) -> None:
         if last_at is not None and now - last_at < _TOUCH_WINDOW:
             return
     entry = {'id': rec.get('id'), 'name': rec.get('name'), 'at': int(now)}
-    store_io.append_jsonl_locked(
-        u, [json.dumps(entry, ensure_ascii=False)], rotate_fn=rotate_log_if_large)
+    try:
+        store_io.append_jsonl_locked(
+            u, [json.dumps(entry, ensure_ascii=False)], rotate_fn=rotate_log_if_large)
+    except OSError as e:
+        sys.stderr.write(f'mango-share WARN token usage log failed: {e!r}\n')
+        return
     with _TOUCH_LOCK:
         if len(_TOUCH_LAST) >= _TOUCH_MAX_ENTRIES and tkey not in _TOUCH_LAST:
             cutoff = now - _TOUCH_WINDOW
