@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clients
 import pages
 import format_converters as fmtconv
+import ingress
 import node_pool
 import render_public
 import share_constants as const
@@ -80,6 +81,11 @@ class ShareState:
         self.user_renders: Dict[str, tuple] = {}
         self._user_render_lock = threading.Lock()
         self.pool = node_pool.NodePool(self.paths['pool'], self.paths['pool_dead'])
+        # Backbone ingress pilot (phase-2): manifest memo guarded by its own
+        # lock so an expired TTL cannot turn every /sub request into a 5s
+        # blocking station fetch (thundering herd).
+        self._ingress_memo_lock = threading.Lock()
+        self._ingress_memo: tuple = (0.0, None)  # (expires_at, entries|None)
 
     def _hash_inputs(self, h) -> None:
         """Feed every render input into `h`. share-nodes.json, exclude.json
@@ -114,6 +120,43 @@ class ShareState:
         except (OSError, ValueError):
             return []
 
+    def ingress_pilot(self, user: Optional[dict]) -> bool:
+        """True only when the feature is on AND this user is allowlisted.
+
+        Cheap (env parse + list membership, no network), so the /sub paths can
+        use it to decide whether a per-user render is worth attempting.
+        """
+        if not user:
+            return False
+        cfg = ingress.load_config()
+        return bool(cfg.share_backbone_ingress and ingress.is_pilot(user, cfg))
+
+    def _ingress_entries(self, user: dict) -> Optional[list]:
+        """Backbone entry nodes for a pilot user, or None.
+
+        None is the safe default (feature off / not a pilot / manifest
+        unavailable) and keeps the per-user render byte-identical to the
+        pre-ingress output. Only the public manifest is consumed; no secrets.
+        """
+        if not self.ingress_pilot(user):
+            return None
+        cfg = ingress.load_config()
+        now = time.time()
+        with self._ingress_memo_lock:
+            expires, memo = self._ingress_memo
+            if now < expires:
+                return memo
+            cfg.share_backbone_state_dir = self.paths['state'] / 'backbone'
+            entries, status, reason = ingress.fetch_manifest(cfg)
+            if entries:
+                self._ingress_memo = (now + cfg.share_backbone_ttl, entries)
+                return entries
+            # Short negative memo: a station outage must not block every
+            # request on the 5s timeout; retry sooner than the positive TTL.
+            self._ingress_memo = (now + min(60, cfg.share_backbone_ttl), None)
+            print(f'backbone ingress: no entries ({status}: {reason})', flush=True)
+            return None
+
     def ensure_user_fresh(self, user: dict) -> tuple:
         """Render (or reuse) the per-user YAML; returns (path, sha256).
         Fingerprint covers every render input plus the user's own
@@ -122,10 +165,13 @@ class ShareState:
         uid = str(user['id'])
         creds = user.get('credentials') or {}
         cred_map = self._node_cred_map()
+        ingress_entries = self._ingress_entries(user)
+        ingress_digest = ingress.manifest_digest(ingress_entries) if ingress_entries else ''
         h = hashlib.sha256()
         self._hash_inputs(h)
         h.update(hashlib.sha256(
-            json.dumps({'c': creds, 'm': cred_map, 'r': user.get('role')},
+            json.dumps({'c': creds, 'm': cred_map, 'r': user.get('role'),
+                        'i': ingress_digest},
                        sort_keys=True,
                        ensure_ascii=False).encode('utf-8')).digest())
         sha_in = h.hexdigest()
@@ -148,7 +194,8 @@ class ShareState:
                 self.paths['source'], self.paths['share_nodes'],
                 self.paths['exclude'], out_path, None,
                 user=user, cred_map=cred_map, other_secrets=other_secrets,
-                pool_dead_path=self.paths['pool_dead'])
+                pool_dead_path=self.paths['pool_dead'],
+                ingress_entries=ingress_entries)
             self.user_renders[uid] = (sha_in, meta['sha256'])
             return out_path, meta['sha256']
 
@@ -814,16 +861,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def _user_yaml_bytes(self, user: dict) -> bytes:
         """The subscriber's rendered YAML (global mirror today; per-user
-        file when SHARE_PER_USER_YAML is on, or when the subscriber relay
-        tier is on and the user carries a MANGO-RELAY credential)."""
-        if PER_USER_YAML or render_public.SUBSCRIBER_RELAY:
+        file when SHARE_PER_USER_YAML is on, when the backbone ingress pilot
+        covers the user, or when the subscriber relay tier is on and the user
+        carries a MANGO-RELAY credential)."""
+        if PER_USER_YAML or render_public.SUBSCRIBER_RELAY or STATE.ingress_pilot(user):
             try:
                 cred_map = STATE._node_cred_map()
                 provisioned = (
+                    # backbone ingress pilot: entry UUIDs are derived per-user
+                    # at render time, so a pilot needs the per-user file even
+                    # without a mapped node credential
+                    STATE.ingress_pilot(user)
                     # relay tier: provisioned = has the per-user MANGO-RELAY
                     # cred (cred_map may be empty; render only injects the
                     # relay node, self-built credentials stay shared)
-                    (render_public.SUBSCRIBER_RELAY
+                    or (render_public.SUBSCRIBER_RELAY
                      and bool((user.get('credentials') or {})
                               .get(render_public.SUBSCRIBER_RELAY_CRED_KEY,
                                    {}).get('uuid')))
@@ -1530,8 +1582,10 @@ class Handler(BaseHTTPRequestHandler):
         Auth: a node token (nodes.json, sha256 store) via the Authorization
         Bearer header — checked BEFORE any body parsing so unauthenticated
         traffic never spends cycles on payloads. Body: JSON
-        {node?, updates:[{user,up,down}]}. Bytes are attributed to users by
-        username; unknown names are skipped and audited, never rejected."""
+        {node?, updates:[{user,up,down}], batch_id?}. Bytes are attributed to
+        users by username; unknown names are skipped and audited, never rejected.
+        A non-empty batch_id makes the delivery idempotent (duplicate replays
+        return accepted=0 without touching quota)."""
         bearer = (self.headers.get('Authorization') or '').removeprefix('Bearer ').strip()
         rec = token_store.verify(token_store.nodes_file(), bearer) if bearer else None
         if rec is None:
@@ -1546,17 +1600,27 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('expected a JSON object')
                 node = str(data.get('node') or 'unknown-node')[:64]
                 updates = data.get('updates') or []
+                batch_id = data.get('batch_id')
             else:
                 form = parse_qs(raw.decode('utf-8', 'replace'), keep_blank_values=True)
                 node = (self._field(form, 'node') or 'unknown-node')[:64]
                 updates = json.loads(self._field(form, 'updates') or '[]')
+                batch_id = self._field(form, 'batch_id')
         except ValueError as e:
             self._send(400, json.dumps({'error': f'bad payload: {e}'}).encode())
             return
         if not isinstance(updates, list):
             self._send(400, json.dumps({'error': 'updates must be a list'}).encode())
             return
-        result = users.add_usage(users.users_file(), updates, node)
+        batch_id = str(batch_id).strip()[:128] if batch_id else None
+        try:
+            result = users.add_usage(users.users_file(), updates, node,
+                                     batch_id=batch_id)
+        except ValueError as e:
+            # e.g. an idempotent batch larger than the per-report cap: reject
+            # explicitly instead of silently dropping the tail (agent shards).
+            self._send(400, json.dumps({'error': f'bad payload: {e}'}).encode())
+            return
         token_store.touch(rec, token_store.nodes_file())
         self._send(200, json.dumps({'ok': True, **result}).encode())
 
@@ -1708,16 +1772,19 @@ class Handler(BaseHTTPRequestHandler):
                 return
             stale = True
         body_path = STATE.paths['out']
-        # Phase-2: serve the user's own rendered YAML when the rollout flag is
-        # on and they are provisioned (a mapped node credential, or a
-        # MANGO-RELAY credential under the subscriber relay tier). Any
-        # per-user failure falls back to the global last-good render (shared
-        # credentials stay valid), so connectivity never depends on it.
-        if (PER_USER_YAML or render_public.SUBSCRIBER_RELAY) and user is not None:
+        # Phase-2: serve the user's own rendered YAML when the rollout flag
+        # (or the backbone ingress pilot) is on and they are provisioned
+        # (pilot, a mapped node credential, or a MANGO-RELAY credential under
+        # the subscriber relay tier). Any per-user failure falls back to the
+        # global last-good render (shared credentials stay valid), so
+        # connectivity never depends on it.
+        if (PER_USER_YAML or render_public.SUBSCRIBER_RELAY
+                or STATE.ingress_pilot(user)) and user is not None:
             try:
                 cred_map = STATE._node_cred_map()
                 provisioned = (
-                    (render_public.SUBSCRIBER_RELAY
+                    STATE.ingress_pilot(user)
+                    or (render_public.SUBSCRIBER_RELAY
                      and bool((user.get('credentials') or {})
                               .get(render_public.SUBSCRIBER_RELAY_CRED_KEY,
                                    {}).get('uuid')))

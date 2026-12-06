@@ -14,6 +14,19 @@ users.json: [{id, username, password:{scrypt,salt,n,r,p}, role, status,
   (airport) nodes are access-controlled only and never counted.
 - traffic-ingest.log: append-only audit of every ingest report.
 
+Ingest idempotency contract (phase-2 reliability): callers may pass a
+non-empty batch_id with each delivery. The id is recorded in
+traffic-batches.json (env SHARE_TRAFFIC_BATCH_FILE overrides the path, for
+tests only) under the same flock as users.json, before the byte counters
+are committed. A replayed batch_id is answered with
+{'accepted': 0, 'skipped': [], 'duplicate': True} and never touches
+used_bytes, the audit log or usage-daily.json. Crash-safety order is
+deliberately batch-state-first, then users.json: if the process dies in
+between, the replay is a no-op (we under-count rather than double-count).
+The dedupe state keeps the newest 2000 ids and drops entries older than
+48h. batch_id is optional, so legacy callers (agents / relays that do not
+shard or retry) keep their original semantics.
+
 CLI mirrors tokens.py: add-admin / set-quota / set-expire / reset-password
 / disable / enable / list. Passwords are prompted, never argv or logs.
 """
@@ -542,42 +555,143 @@ def refresh_and_check(path: Path, rec: Dict[str, Any],
 
 # ---------------------------------------------------------------- ingest
 
+MAX_BYTE_COUNT = 10 ** 13          # 10 TB per single (user, direction) line
+TRAFFIC_BATCH_TTL = 48 * 3600     # dedupe ids expire after two days
+TRAFFIC_BATCH_KEEP = 2000         # ...and the newest 2000 are kept regardless
+
+
+def batches_file(path: Path) -> Path:
+    """Dedupe state for idempotent ingest (a sibling of users.json; the env
+    override exists purely so tests can redirect it)."""
+    raw = os.environ.get('SHARE_TRAFFIC_BATCH_FILE')
+    return Path(raw) if raw else path.parent / 'traffic-batches.json'
+
+
+def _load_batches(path: Path) -> Dict[str, int]:
+    """Seen batch ids -> first-seen timestamp. A damaged file reads as empty:
+    dedupe degrades, ingest stays available (the audit log is the source)."""
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    raw = data.get('batches') if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    out: Dict[str, int] = {}
+    for key, value in raw.items():
+        try:
+            out[str(key)] = int(value)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _save_batches(path: Path, batches: Dict[str, int], now: int) -> None:
+    """Persist the dedupe set atomically, pruning entries older than 48h and
+    then capping to the newest 2000 (caller holds the users.json flock)."""
+    cutoff = now - TRAFFIC_BATCH_TTL
+    kept = {k: v for k, v in batches.items() if v >= cutoff}
+    if len(kept) > TRAFFIC_BATCH_KEEP:
+        newest = sorted(kept.items(), key=lambda kv: kv[1], reverse=True)
+        kept = dict(newest[:TRAFFIC_BATCH_KEEP])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps({'batches': kept}, separators=(',', ':')).encode('utf-8')
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + '-', suffix='.tmp',
+                                    dir=str(path.parent))
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, SECRET_MODE)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _byte_count(entry: Dict[str, Any], key: str) -> Optional[int]:
+    """Strict per-line byte guard: present values must be ints in
+    [0, MAX_BYTE_COUNT]; an absent key means 0 (legacy payload shape).
+    Returns None when the entry is invalid."""
+    if key not in entry:
+        return 0
+    value = entry[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < 0 or value > MAX_BYTE_COUNT:
+        return None
+    return value
+
+
 def add_usage(path: Path, updates: List[Any], node: str,
-              now: Optional[int] = None, max_updates: int = 1000) -> Dict[str, Any]:
-    """Accumulate per-user byte deltas reported by node agents. Every report
-    line is appended to traffic-ingest.log for audit; the aggregate lives in
-    users.json.used_bytes. Unknown users are skipped, not errors."""
+              now: Optional[int] = None, max_updates: int = 1000,
+              batch_id: Optional[str] = None) -> Dict[str, Any]:
+    """Accumulate per-user byte deltas reported by node agents. Valid report
+    lines are appended to traffic-ingest.log for audit, folded into the daily
+    store, and added to users.json.used_bytes. Unknown users are skipped, not
+    errors; malformed up/down lines are skipped with reason 'invalid' and are
+    not audited.
+
+    With a non-empty batch_id the call is idempotent: a replayed id returns
+    {'accepted': 0, 'skipped': [], 'duplicate': True} without touching any
+    store. Dedupe state is persisted first, then users.json, so a crash in
+    between leaves the replay a no-op. Oversized idempotent batches are
+    rejected (ValueError) instead of silently losing the tail - callers
+    shard below max_updates."""
+    if not isinstance(updates, list):
+        raise ValueError('updates must be a list')
     now = int(now or time.time())
     accepted, skipped = 0, []
     lines: List[str] = []
+    valid_updates: List[Dict[str, Any]] = []
+    duplicate = False
+    if batch_id:
+        batch_id = str(batch_id)
+        if len(updates) > max_updates:
+            raise ValueError(f'updates exceeds {max_updates} for a batch_id; shard it')
     with locked(path):
         records = load(path)
-        by_name = {str(r.get('username', '')).lower(): r for r in records}
-        changed = False
-        for u in updates[:max_updates]:
-            if not isinstance(u, dict):
-                continue
-            name = str(u.get('user', '')).strip().lower()
-            try:
-                up = max(0, int(u.get('up', 0) or 0))
-                down = max(0, int(u.get('down', 0) or 0))
-            except (TypeError, ValueError):
-                continue
-            lines.append(json.dumps({'user': name, 'node': node, 'up': up,
-                                     'down': down, 'at': now}, ensure_ascii=False))
-            rec = by_name.get(name)
-            if rec is None:
-                skipped.append({'user': name, 'reason': 'unknown'})
-                continue
-            monthly_reset(rec, now)
-            rec['used_bytes'] = int(rec.get('used_bytes', 0) or 0) + up + down
-            accepted += 1
-            changed = True
-        if changed:
-            save(path, records)
+        bpath = batches_file(path) if batch_id else None
+        batches = _load_batches(bpath) if bpath is not None else {}
+        if batch_id and batch_id in batches:
+            duplicate = True
+        if not duplicate:
+            by_name = {str(r.get('username', '')).lower(): r for r in records}
+            changed = False
+            for u in updates[:max_updates]:
+                if not isinstance(u, dict):
+                    continue
+                name = str(u.get('user', '')).strip().lower()
+                up = _byte_count(u, 'up')
+                down = _byte_count(u, 'down')
+                if up is None or down is None:
+                    skipped.append({'user': name, 'reason': 'invalid'})
+                    continue
+                valid_updates.append({'user': name, 'up': up, 'down': down})
+                lines.append(json.dumps({'user': name, 'node': node, 'up': up,
+                                         'down': down, 'at': now}, ensure_ascii=False))
+                rec = by_name.get(name)
+                if rec is None:
+                    skipped.append({'user': name, 'reason': 'unknown'})
+                    continue
+                monthly_reset(rec, now)
+                rec['used_bytes'] = int(rec.get('used_bytes', 0) or 0) + up + down
+                accepted += 1
+                changed = True
+            if bpath is not None:
+                batches[batch_id] = now
+                # Crash safety: the id must be durable BEFORE the counters,
+                # so a crash after this point replays as a duplicate.
+                _save_batches(bpath, batches, now)
+            if changed:
+                save(path, records)
+    if duplicate:
+        return {'accepted': 0, 'skipped': [], 'duplicate': True}
     _append_ingest_log(ingest_file(), lines)
-    if lines:
-        _record_daily_usage(path.parent / 'usage-daily.json', now, updates[:max_updates])
+    if valid_updates:
+        _record_daily_usage(path.parent / 'usage-daily.json', now, valid_updates)
     return {'accepted': accepted, 'skipped': skipped}
 
 

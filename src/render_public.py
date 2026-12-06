@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from importlib import import_module
 
 _sh = import_module('share_constants')
+import ingress as _ingress
 
 RENDER_REV = _sh.RENDER_REV
 PROFILE_TITLE = _sh.PROFILE_TITLE
@@ -464,7 +465,8 @@ def with_server_direct_rules(rules: List[Any], picked: List[Dict[str, Any]]) -> 
     for p in picked:
         name = str(p.get('name') or '')
         direct_hop = name in (SUBSCRIBER_RELAY_GROUP, SUBSCRIBER_RELAY_MESH_NAME) \
-            or (name.startswith('[自建]') and not p.get('dialer-proxy'))
+            or (name.startswith('[自建]') and not p.get('dialer-proxy')) \
+            or name.startswith('[入口]')
         if not direct_hop:
             continue
         rule = _server_direct_rule(str(p.get('server') or ''))
@@ -531,7 +533,9 @@ def render_user(source_path: Path, share_nodes_path: Path, exclude_path: Path,
                 out_path: Path, meta_path: Optional[Path] = None, *,
                 user: Dict[str, Any], cred_map: List[Dict[str, Any]],
                 other_secrets: List[str],
-                pool_dead_path: Optional[Path] = None) -> Dict[str, Any]:
+                pool_dead_path: Optional[Path] = None,
+                ingress_entries: Optional[List[Dict[str, Any]]] = None
+                ) -> Dict[str, Any]:
     """Phase-2 per-user render: same pipeline, but every mapped node gets the
     user's own credentials substituted in. `other_secrets` are credential
     values belonging to OTHER users — if any of them appears in the output
@@ -544,8 +548,10 @@ def render_user(source_path: Path, share_nodes_path: Path, exclude_path: Path,
                    other_secrets=other_secrets,
                    pool_dead_path=pool_dead_path,
                    user_name=str(user.get('username') or ''),
+                   user_id=str(user.get('id') or ''),
                    include_owner_only=(user.get('role') == 'admin'),
-                   scope=share_scope())
+                   scope=share_scope(),
+                   ingress_entries=ingress_entries)
 
 
 def _substitute_credentials(picked: List[Dict[str, Any]],
@@ -675,8 +681,11 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
             other_secrets: Optional[List[str]] = None,
             pool_dead_path: Optional[Path] = None,
             user_name: str = '',
+            user_id: str = '',
             include_owner_only: bool = False,
-            scope: str = 'whitelist') -> Dict[str, Any]:
+            scope: str = 'whitelist',
+            ingress_entries: Optional[List[Dict[str, Any]]] = None
+            ) -> Dict[str, Any]:
     exclude = load_json_list(exclude_path)
     pool_dead = load_json_list(pool_dead_path) if pool_dead_path else []
     if scope == 'full' and user_credentials is None:
@@ -758,6 +767,19 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
                         and SUBSCRIBER_RELAY_MESH_GROUP not in g['proxies']:
                     g['proxies'].append(SUBSCRIBER_RELAY_MESH_GROUP)
 
+    ingress_group: Optional[Dict[str, Any]] = None
+    if user_credentials is not None and ingress_entries:
+        # Pilot backbone ingress: append one proxy per public entry (UUIDs
+        # derived per-(user, entry) via users._node_uuid) AFTER relay handling so
+        # the server-direct rules below cover them, and BEFORE the scope!=full
+        # rebuild so the rebuilt AUTO group picks up their names.
+        ingress_proxies = _ingress.build_proxies(
+            ingress_entries, {'id': user_id})
+        ingress_names = list(ingress_proxies.keys())
+        picked.extend(ingress_proxies.values())
+        names = [p['name'] for p in picked]
+        ingress_group = _ingress.build_group(ingress_names)
+
     if scope != 'full':
         auto = dict(PUBLIC_GROUPS[1])
         auto['proxies'] = names
@@ -776,6 +798,22 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
         if not any(isinstance(g, dict) and g.get('name') == SUBSCRIBER_RELAY_MESH_GROUP
                    for g in (final_groups or [])):
             final_groups = (final_groups or []) + [relay_pool_group_for()]
+
+    if ingress_group is not None:
+        # Same placement/idempotency guard as the relay pool: appended AFTER
+        # the scope!=full rebuild (which replaces final_groups wholesale), and
+        # only if the source doesn't already carry a same-named group. Wire it
+        # into the terminal MATCH target group so the selector can reach it and
+        # no reference is left dangling.
+        if not any(isinstance(g, dict) and g.get('name') == ingress_group['name']
+                   for g in (final_groups or [])):
+            final_groups = (final_groups or []) + [ingress_group]
+        match_target = _match_target(final_rules or [])
+        for g in final_groups or []:
+            if isinstance(g, dict) and isinstance(g.get('proxies'), list) \
+                    and g.get('name') == match_target \
+                    and ingress_group['name'] not in g['proxies']:
+                g['proxies'].append(ingress_group['name'])
 
     if user_credentials is not None:
         # Subscriber tier: proxy-server addresses must bypass the client's

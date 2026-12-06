@@ -20,6 +20,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
@@ -263,6 +264,120 @@ class UsageUnitTest(unittest.TestCase):
         d = usage_stats.usage_detail(self.log, 'Alice', days=7, now=now)
         self.assertEqual(d['total'], {'up': 1, 'down': 1})
         self.assertNotIn('bob', json.dumps(d))
+
+
+class AddUsageIdempotencyAndReliabilityTests(unittest.TestCase):
+    """Phase-2 measurement reliability: batch idempotency, dedupe state,
+    crash safety, strict type/range validation, and cleanup bounds."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.store = self.root / 'users.json'
+        self.env = mock.patch.dict(os.environ, {'SHARE_STATE_DIR': str(self.root)})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        import users as us
+        us.create_user(self.store, 'alice', 'password123', quota_bytes=10**9)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_add_usage_batch_id_is_idempotent(self):
+        import users as us
+        res1 = us.add_usage(self.store, [{'user': 'alice', 'up': 100, 'down': 200}],
+                            node='aws-1', batch_id='b-123')
+        self.assertEqual(res1, {'accepted': 1, 'skipped': []})
+        rec1 = us.find_by_username(us.load(self.store), 'alice')
+        self.assertEqual(rec1['used_bytes'], 300)
+        day = time.strftime('%Y-%m-%d', time.localtime())
+        daily = json.loads((self.root / 'usage-daily.json').read_text(encoding='utf-8'))
+        self.assertEqual(daily[day]['alice'], [100, 200])
+        log_before = (self.root / 'traffic-ingest.log').read_text(encoding='utf-8')
+
+        # Replay same batch_id -> duplicate marker, zero increments
+        res2 = us.add_usage(self.store, [{'user': 'alice', 'up': 100, 'down': 200}],
+                            node='aws-1', batch_id='b-123')
+        self.assertEqual(res2, {'accepted': 0, 'skipped': [], 'duplicate': True})
+        rec2 = us.find_by_username(us.load(self.store), 'alice')
+        self.assertEqual(rec2['used_bytes'], 300)  # unchanged
+        daily2 = json.loads((self.root / 'usage-daily.json').read_text(encoding='utf-8'))
+        self.assertEqual(daily2[day]['alice'], [100, 200])  # not doubled
+        log_after = (self.root / 'traffic-ingest.log').read_text(encoding='utf-8')
+        self.assertEqual(log_after, log_before)  # no duplicate audit line
+
+        # dedupe file created and records the id
+        batches = json.loads(us.batches_file(self.store).read_text(encoding='utf-8'))
+        self.assertIn('b-123', batches['batches'])
+
+    def test_add_usage_without_batch_id_keeps_legacy_behavior(self):
+        import users as us
+        us.add_usage(self.store, [{'user': 'alice', 'up': 10, 'down': 20}], node='n')
+        us.add_usage(self.store, [{'user': 'alice', 'up': 10, 'down': 20}], node='n')
+        rec = us.find_by_username(us.load(self.store), 'alice')
+        self.assertEqual(rec['used_bytes'], 60)  # legacy: no dedupe without id
+        self.assertFalse(us.batches_file(self.store).exists())
+
+    def test_crash_safety_order_persists_batch_first(self):
+        import users as us
+        def crashing_save(path, records):
+            raise RuntimeError('simulated power failure')
+
+        with mock.patch('users.save', side_effect=crashing_save):
+            with self.assertRaises(RuntimeError):
+                us.add_usage(self.store, [{'user': 'alice', 'up': 500, 'down': 500}],
+                             node='n', batch_id='crash-1')
+
+        # Batch record is persistent, so a retry/replay is correctly caught as duplicate
+        batches = json.loads(us.batches_file(self.store).read_text(encoding='utf-8'))
+        self.assertIn('crash-1', batches['batches'])
+
+        # Replay with correct save restored -> detected as duplicate, counter stays 0
+        res = us.add_usage(self.store, [{'user': 'alice', 'up': 500, 'down': 500}],
+                           node='n', batch_id='crash-1')
+        self.assertEqual(res, {'accepted': 0, 'skipped': [], 'duplicate': True})
+        rec = us.find_by_username(us.load(self.store), 'alice')
+        self.assertEqual(rec['used_bytes'], 0)
+
+    def test_strict_type_and_range_validation_skips_invalid(self):
+        import users as us
+        res = us.add_usage(self.store, [
+            {'user': 'alice', 'up': '100', 'down': 200},     # up is string -> invalid
+            {'user': 'alice', 'up': -1, 'down': 10},        # negative -> invalid
+            {'user': 'alice', 'up': 10 ** 14, 'down': 10},   # exceeds max range -> invalid
+            {'user': 'alice', 'up': True, 'down': 10},      # bool is not int -> invalid
+            {'user': 'alice', 'up': 10, 'down': 20},        # valid
+        ], node='n', batch_id='val-1')
+        self.assertEqual(res['accepted'], 1)
+        self.assertEqual(res['skipped'], [{'user': 'alice', 'reason': 'invalid'}] * 4)
+        rec = us.find_by_username(us.load(self.store), 'alice')
+        self.assertEqual(rec['used_bytes'], 30)
+
+    def test_batch_state_prunes_old_and_caps_size(self):
+        import users as us
+        now = int(time.time())
+        bf = us.batches_file(self.store)
+        stale_cutoff = now - 50 * 3600
+        batches_map = {f'stale-{i}': stale_cutoff for i in range(500)}
+        for i in range(2100):
+            batches_map[f'fresh-{i}'] = now - i
+        bf.parent.mkdir(parents=True, exist_ok=True)
+        bf.write_text(json.dumps({'batches': batches_map}), encoding='utf-8')
+
+        us.add_usage(self.store, [{'user': 'alice', 'up': 1, 'down': 1}],
+                     node='n', batch_id='trigger-1', now=now)
+
+        stored = json.loads(bf.read_text(encoding='utf-8'))['batches']
+        for i in range(500):
+            self.assertNotIn(f'stale-{i}', stored)
+        self.assertLessEqual(len(stored), 2000)
+        self.assertIn('trigger-1', stored)
+
+    def test_oversized_idempotent_batch_raises_value_error(self):
+        import users as us
+        updates = [{'user': 'alice', 'up': 1, 'down': 1} for _ in range(1001)]
+        with self.assertRaises(ValueError):
+            us.add_usage(self.store, updates, node='n', batch_id='too-big')
 
 
 class UsagePageUnitTests(unittest.TestCase):
