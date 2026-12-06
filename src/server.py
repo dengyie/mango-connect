@@ -86,6 +86,7 @@ class ShareState:
         # blocking station fetch (thundering herd).
         self._ingress_memo_lock = threading.Lock()
         self._ingress_memo: tuple = (0.0, None)  # (expires_at, entries|None)
+        self._ingress_inflight = None  # single-flight Event for the fetch
 
     def _hash_inputs(self, h) -> None:
         """Feed every render input into `h`. share-nodes.json, exclude.json
@@ -142,20 +143,44 @@ class ShareState:
             return None
         cfg = ingress.load_config()
         now = time.time()
+        # Single-flight: the memo lock only guards state. The network fetch
+        # happens outside it, so a station outage parks one worker instead of
+        # queueing every pilot request behind the timeout. Followers wait for
+        # the leader's result, then read the memo it published.
         with self._ingress_memo_lock:
             expires, memo = self._ingress_memo
             if now < expires:
                 return memo
+            leader_event = self._ingress_inflight
+            is_leader = leader_event is None
+            if is_leader:
+                leader_event = threading.Event()
+                self._ingress_inflight = leader_event
+        if not is_leader:
+            leader_event.wait(cfg.share_backbone_timeout + 1.0)
+            with self._ingress_memo_lock:
+                return self._ingress_memo[1]
+        entries: list = []
+        status, reason = 'unavailable', 'error:exception'
+        try:
             cfg.share_backbone_state_dir = self.paths['state'] / 'backbone'
             entries, status, reason = ingress.fetch_manifest(cfg)
-            if entries:
-                self._ingress_memo = (now + cfg.share_backbone_ttl, entries)
-                return entries
-            # Short negative memo: a station outage must not block every
-            # request on the 5s timeout; retry sooner than the positive TTL.
-            self._ingress_memo = (now + min(60, cfg.share_backbone_ttl), None)
-            print(f'backbone ingress: no entries ({status}: {reason})', flush=True)
-            return None
+        finally:
+            now = time.time()
+            with self._ingress_memo_lock:
+                if entries:
+                    self._ingress_memo = (now + cfg.share_backbone_ttl, entries)
+                else:
+                    # Short negative memo: a station outage must not block every
+                    # request on the timeout; retry sooner than the positive TTL.
+                    self._ingress_memo = (
+                        now + min(60, cfg.share_backbone_ttl), None)
+                self._ingress_inflight = None
+            leader_event.set()
+        if entries:
+            return entries
+        print(f'backbone ingress: no entries ({status}: {reason})', flush=True)
+        return None
 
     def ensure_user_fresh(self, user: dict) -> tuple:
         """Render (or reuse) the per-user YAML; returns (path, sha256).

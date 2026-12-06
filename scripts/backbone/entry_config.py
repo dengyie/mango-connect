@@ -130,10 +130,22 @@ def main() -> int:
                     help='Read the reality private key from stdin (never argv; '
                          'SHARE_REALITY_PRIVATE_KEY env also accepted)')
     ap.add_argument('--reality-short-id', help='Reality short ID hex')
-    ap.add_argument('--only-users', help='Comma-separated allowed usernames (empty = all active)')
+    ap.add_argument('--only-users', help='Comma-separated allowed usernames (scoped inbound)')
+    ap.add_argument('--all-users', action='store_true',
+                    help='Explicitly include every active user. An inbound carrying the '
+                         'whole user table is a conscious scale decision (sing-box keeps '
+                         'them all in memory and re-reads the list on reload), so it must '
+                         'be opted into rather than being the default.')
     ap.add_argument('--listen-addr', default='0.0.0.0:443', help='Inbound listen address (host:port or port)')
 
     args = ap.parse_args()
+
+    # A pilot entry usually serves a handful of users; silently generating an
+    # inbound with the entire user table is the failure mode we want loud.
+    if not args.only_users and not args.all_users:
+        print('Error: pass --only-users <names> for a scoped inbound, or '
+              '--all-users to accept the whole active user table', file=sys.stderr)
+        return 2
 
     # Secure private-key intake: stdin flag or env, never argv parity. Never written
     # to disk; only injected into the generated JSON's reality block.

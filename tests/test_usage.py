@@ -306,9 +306,10 @@ class AddUsageIdempotencyAndReliabilityTests(unittest.TestCase):
         log_after = (self.root / 'traffic-ingest.log').read_text(encoding='utf-8')
         self.assertEqual(log_after, log_before)  # no duplicate audit line
 
-        # dedupe file created and records the id
+        # dedupe file created and records the id as a fixed-width digest
         batches = json.loads(us.batches_file(self.store).read_text(encoding='utf-8'))
-        self.assertIn('b-123', batches['batches'])
+        self.assertIn(us._batch_key('b-123'), batches['batches'])
+        self.assertNotIn('b-123', batches['batches'])
 
     def test_add_usage_without_batch_id_keeps_legacy_behavior(self):
         import users as us
@@ -330,7 +331,7 @@ class AddUsageIdempotencyAndReliabilityTests(unittest.TestCase):
 
         # Batch record is persistent, so a retry/replay is correctly caught as duplicate
         batches = json.loads(us.batches_file(self.store).read_text(encoding='utf-8'))
-        self.assertIn('crash-1', batches['batches'])
+        self.assertIn(us._batch_key('crash-1'), batches['batches'])
 
         # Replay with correct save restored -> detected as duplicate, counter stays 0
         res = us.add_usage(self.store, [{'user': 'alice', 'up': 500, 'down': 500}],
@@ -370,8 +371,11 @@ class AddUsageIdempotencyAndReliabilityTests(unittest.TestCase):
         stored = json.loads(bf.read_text(encoding='utf-8'))['batches']
         for i in range(500):
             self.assertNotIn(f'stale-{i}', stored)
-        self.assertLessEqual(len(stored), 2000)
-        self.assertIn('trigger-1', stored)
+        # TTL, not an id count, is the retention promise: every fresh id fits
+        # inside the 4 MiB budget.
+        for i in (0, 1000, 2099):
+            self.assertIn(f'fresh-{i}', stored)
+        self.assertIn(us._batch_key('trigger-1'), stored)
 
     def test_oversized_idempotent_batch_raises_value_error(self):
         import users as us

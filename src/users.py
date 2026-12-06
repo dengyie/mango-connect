@@ -23,9 +23,13 @@ are committed. A replayed batch_id is answered with
 used_bytes, the audit log or usage-daily.json. Crash-safety order is
 deliberately batch-state-first, then users.json: if the process dies in
 between, the replay is a no-op (we under-count rather than double-count).
-The dedupe state keeps the newest 2000 ids and drops entries older than
-48h. batch_id is optional, so legacy callers (agents / relays that do not
-shard or retry) keep their original semantics.
+The dedupe state keeps records within a byte budget (default 4 MiB —
+roughly 130k ids at ~30 B each) and drops entries older than 48h. Ids are
+stored as a truncated sha256, so a fleet of N nodes reporting once a
+minute keeps hours of retry coverage (50 nodes ≈ 43h) instead of the
+~20 minutes a fixed 2000-id cap allowed. batch_id is optional, so legacy
+callers (agents / relays that do not shard or retry) keep their original
+semantics.
 
 CLI mirrors tokens.py: add-admin / set-quota / set-expire / reset-password
 / disable / enable / list. Passwords are prompted, never argv or logs.
@@ -557,7 +561,12 @@ def refresh_and_check(path: Path, rec: Dict[str, Any],
 
 MAX_BYTE_COUNT = 10 ** 13          # 10 TB per single (user, direction) line
 TRAFFIC_BATCH_TTL = 48 * 3600     # dedupe ids expire after two days
-TRAFFIC_BATCH_KEEP = 2000         # ...and the newest 2000 are kept regardless
+TRAFFIC_BATCH_BUDGET = 4 * 1024 * 1024  # ...bounded by serialized size (~130k ids)
+
+
+def _batch_key(batch_id: str) -> str:
+    """Stable dedupe key: a fixed-width digest, never the raw client string."""
+    return hashlib.sha256(str(batch_id).encode('utf-8')).hexdigest()[:32]
 
 
 def batches_file(path: Path) -> Path:
@@ -568,8 +577,10 @@ def batches_file(path: Path) -> Path:
 
 
 def _load_batches(path: Path) -> Dict[str, int]:
-    """Seen batch ids -> first-seen timestamp. A damaged file reads as empty:
-    dedupe degrades, ingest stays available (the audit log is the source)."""
+    """Seen dedupe keys -> first-seen timestamp. A damaged file reads as empty:
+    dedupe degrades, ingest stays available (the audit log is the source).
+    Keys are truncated sha256 digests of the batch ids; pre-upgrade files may
+    hold the raw ids, which the lookup path still matches (see add_usage)."""
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
@@ -587,15 +598,31 @@ def _load_batches(path: Path) -> Dict[str, int]:
 
 
 def _save_batches(path: Path, batches: Dict[str, int], now: int) -> None:
-    """Persist the dedupe set atomically, pruning entries older than 48h and
-    then capping to the newest 2000 (caller holds the users.json flock)."""
+    """Persist the dedupe set atomically: prune entries older than 48h, then
+    drop the oldest until the serialized payload fits TRAFFIC_BATCH_BUDGET
+    (caller holds the users.json flock).
+
+    The budget, not an id count, is the cap: TTL stays the semantic promise
+    for any realistic fleet (50 nodes at 1 batch/min ≈ 43h of ids in 4 MiB),
+    while a pathological burst still cannot grow the file unbounded."""
     cutoff = now - TRAFFIC_BATCH_TTL
     kept = {k: v for k, v in batches.items() if v >= cutoff}
-    if len(kept) > TRAFFIC_BATCH_KEEP:
-        newest = sorted(kept.items(), key=lambda kv: kv[1], reverse=True)
-        kept = dict(newest[:TRAFFIC_BATCH_KEEP])
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps({'batches': kept}, separators=(',', ':')).encode('utf-8')
+    if len(payload) > TRAFFIC_BATCH_BUDGET:
+        newest_first = sorted(kept.items(), key=lambda kv: kv[1], reverse=True)
+        keep_n = len(newest_first)
+        while keep_n > 0:
+            candidate = dict(newest_first[:keep_n])
+            payload = json.dumps({'batches': candidate},
+                                 separators=(',', ':')).encode('utf-8')
+            if len(payload) <= TRAFFIC_BATCH_BUDGET:
+                kept = candidate
+                break
+            keep_n -= max(1, keep_n // 10)
+        else:
+            kept = {}
+            payload = b'{"batches":{}}'
+    path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=path.name + '-', suffix='.tmp',
                                     dir=str(path.parent))
     tmp = Path(tmp_name)
@@ -655,7 +682,10 @@ def add_usage(path: Path, updates: List[Any], node: str,
         records = load(path)
         bpath = batches_file(path) if batch_id else None
         batches = _load_batches(bpath) if bpath is not None else {}
-        if batch_id and batch_id in batches:
+        bkey = _batch_key(batch_id) if batch_id else None
+        # Raw-id lookup keeps pre-upgrade dedupe files effective for one more
+        # TTL window; all new records are stored under bkey.
+        if batch_id and (bkey in batches or batch_id in batches):
             duplicate = True
         if not duplicate:
             by_name = {str(r.get('username', '')).lower(): r for r in records}
@@ -681,7 +711,7 @@ def add_usage(path: Path, updates: List[Any], node: str,
                 accepted += 1
                 changed = True
             if bpath is not None:
-                batches[batch_id] = now
+                batches[bkey] = now
                 # Crash safety: the id must be durable BEFORE the counters,
                 # so a crash after this point replays as a duplicate.
                 _save_batches(bpath, batches, now)

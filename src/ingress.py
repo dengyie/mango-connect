@@ -45,6 +45,29 @@ class BackboneConfig:
     share_backbone_timeout: float = 5.0
 
 
+def _env_number(env: Dict[str, str], key: str, default, cast, low, high):
+    """Parse a numeric env var defensively: a typo must not 500 every /sub.
+
+    ``ingress_pilot`` runs on the hot path of every subscription request, so
+    config parsing has to degrade to the default instead of raising. Out of
+    range values are clamped rather than trusted.
+    """
+    raw = env.get(key)
+    if raw is None or str(raw).strip() == "":
+        return default
+    try:
+        value = cast(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+    if isinstance(value, float) and value != value:  # NaN compares false both ways
+        return default
+    if value < low:
+        return low
+    if value > high:
+        return high
+    return value
+
+
 def load_config(env: Optional[Dict[str, str]] = None) -> BackboneConfig:
     """Read config from ``env`` (defaults to os.environ). Only exact '1' enables."""
     if env is None:
@@ -64,8 +87,10 @@ def load_config(env: Optional[Dict[str, str]] = None) -> BackboneConfig:
         share_backbone_pilot_users=pilots,
         share_backbone_state_dir=Path(
             env.get("SHARE_BACKBONE_STATE_DIR", "/var/lib/mango-sub-share")),
-        share_backbone_ttl=int(env.get("SHARE_BACKBONE_TTL", "300")),
-        share_backbone_timeout=float(env.get("SHARE_BACKBONE_TIMEOUT", "5.0")),
+        share_backbone_ttl=_env_number(
+            env, "SHARE_BACKBONE_TTL", 300, int, 30, 86400),
+        share_backbone_timeout=_env_number(
+            env, "SHARE_BACKBONE_TIMEOUT", 5.0, float, 0.5, 30.0),
     )
 
 
@@ -252,10 +277,16 @@ def build_proxies(
         name = f"[入口] {region}-{entry_id}"
 
         if protocol == "vless_reality":
-            reality: Dict[str, str] = {"public-key": entry["public_key"]}
+            # Mihomo dialect: ``reality-opts`` + ``client-fingerprint`` (the
+            # same shape as every other vless-reality node in the pool render;
+            # ``reality:`` is the sing-box export spelling and is rejected by
+            # mihomo). Flow is left to server negotiation: the manifest carries
+            # no flow field, and a client-side xtls-rprx-vision hint breaks
+            # entry inbounds that do not expect it.
+            reality_opts: Dict[str, str] = {"public-key": entry["public_key"]}
             short_id = entry.get("short_id")
             if short_id:
-                reality["short-id"] = short_id
+                reality_opts["short-id"] = short_id
             proxies[name] = {
                 "name": name,
                 "type": "vless",
@@ -264,7 +295,8 @@ def build_proxies(
                 "uuid": uuid,
                 "tls": True,
                 "servername": sni,
-                "reality": reality,
+                "reality-opts": reality_opts,
+                "client-fingerprint": "chrome",
                 "network": "tcp",
                 "udp": True,
             }

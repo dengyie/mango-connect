@@ -775,6 +775,11 @@ def _render(source_path: Path, share_nodes_path: Path, exclude_path: Path,
         # rebuild so the rebuilt AUTO group picks up their names.
         ingress_proxies = _ingress.build_proxies(
             ingress_entries, {'id': user_id})
+        # Name collisions would make mihomo reject the whole config; the
+        # owner-curated pool wins and the colliding entry is skipped.
+        existing = {p.get('name') for p in picked if isinstance(p, dict)}
+        ingress_proxies = {n: p for n, p in ingress_proxies.items()
+                           if n not in existing}
         ingress_names = list(ingress_proxies.keys())
         picked.extend(ingress_proxies.values())
         names = [p['name'] for p in picked]

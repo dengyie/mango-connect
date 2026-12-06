@@ -218,6 +218,22 @@ class PilotTests(unittest.TestCase):
         self.assertFalse(ingress.load_config(
             {'SHARE_BACKBONE_INGRESS': '0'}).share_backbone_ingress)
 
+    def test_malformed_numbers_never_raise(self):
+        """A typo in TTL/TIMEOUT must not 500 every /sub (the pilot gate runs
+        on the hot path even when the feature is off)."""
+        for bad in ('abc', '', '  ', '10s', 'NaN'):
+            cfg = ingress.load_config({
+                'SHARE_BACKBONE_TTL': bad,
+                'SHARE_BACKBONE_TIMEOUT': bad,
+            })
+            self.assertEqual(cfg.share_backbone_ttl, 300)
+            self.assertEqual(cfg.share_backbone_timeout, 5.0)
+        # out-of-range values are clamped, not trusted
+        clamp = ingress.load_config({'SHARE_BACKBONE_TTL': '1',
+                                     'SHARE_BACKBONE_TIMEOUT': '999'})
+        self.assertEqual(clamp.share_backbone_ttl, 30)
+        self.assertEqual(clamp.share_backbone_timeout, 30.0)
+
 
 class BuildProxiesTests(unittest.TestCase):
     def test_vless_and_hy2_shapes(self):
@@ -228,8 +244,11 @@ class BuildProxiesTests(unittest.TestCase):
         self.assertEqual(vless['uuid'], _node_uuid('u-1', 'us-east-1'))
         self.assertTrue(vless['tls'])
         self.assertEqual(vless['servername'], 'a.example.com')
-        self.assertEqual(vless['reality']['public-key'], 'A' * 43)
-        self.assertEqual(vless['reality']['short-id'], '01ab')
+        self.assertEqual(vless['reality-opts']['public-key'], 'A' * 43)
+        self.assertEqual(vless['reality-opts']['short-id'], '01ab')
+        self.assertEqual(vless['client-fingerprint'], 'chrome')
+        self.assertNotIn('reality', vless)  # sing-box spelling would be dropped by mihomo
+        self.assertNotIn('flow', vless)  # left to server negotiation
         self.assertEqual(vless['network'], 'tcp')
         self.assertTrue(vless['udp'])
         hy2 = proxies['[入口] eu-hy-1-eu-hy-1']
@@ -241,7 +260,7 @@ class BuildProxiesTests(unittest.TestCase):
     def test_empty_short_id_omitted(self):
         entry = dict(VLESS, short_id='')
         proxies = ingress.build_proxies([entry], {'id': 'u-1'})
-        reality = next(iter(proxies.values()))['reality']
+        reality = next(iter(proxies.values()))['reality-opts']
         self.assertNotIn('short-id', reality)
 
     def test_uuid_fn_injection(self):
