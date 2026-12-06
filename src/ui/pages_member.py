@@ -19,6 +19,7 @@ from ui.shell import (
     _next_reset,
     _notice,
     _page_head,
+    _qr_import_block,
     _shell,
     _stat,
     _status_banner,
@@ -87,7 +88,8 @@ def dashboard_page(user: Dict[str, Any], csrf: str, *, status_reason: str = '',
             <input type="text" id="sub-url" readonly value="{_esc(sub_url)}" spellcheck="false">
             <button type="button" class="btn btn-primary" data-copy-target="sub-url" data-copy-toast="订阅链接已复制">{icon('copy', 15)}<span class="btn-label">复制</span></button>
           </div>
-          {sub_note}""" if sub_url else ''
+          {sub_note}
+          {_qr_import_block(sub_url)}""" if sub_url else ''
     body = f"""
   {head}
   {banner}
@@ -173,6 +175,7 @@ def reveal_page(url: str, *, back: str = '/dashboard',
         <input type="text" id="reveal-url" readonly value="{_esc(url)}" spellcheck="false">
         <button type="button" class="btn btn-primary" id="reveal-copy" data-copy-target="reveal-url" data-copy-toast="订阅链接已复制">{icon('copy', 15)}<span class="btn-label">复制链接</span></button>
       </div>
+      {_qr_import_block(url)}
     </div>
     <div class="section">
       <p class="section-title">{icon('external-link', 14)}直接导入客户端</p>

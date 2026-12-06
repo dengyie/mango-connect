@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from share_constants import public_host as _public_host_default
 from ui.icons import icon
+from ui.qr import qr_svg
 from ui.scripts import _APP_JS, _BACKDROP_JS, _COMPONENTS_JS, _THEME_HEAD, _THEME_TOGGLE
 from ui.styles import _CSS
 
@@ -102,8 +103,7 @@ def _with_fmt(url: str, fmt: str) -> str:
     return f'{url}{"&" if "?" in url else "?"}fmt={fmt}'
 
 
-def _client_links(url: str) -> List[Tuple[str, str]]:
-    """Deep links per client."""
+def _deep_link_map(url: str) -> Dict[str, str]:
     enc = quote(url, safe='')
     surge = quote(_with_fmt(url, 'surge'), safe='')
     singbox = quote(_with_fmt(url, 'singbox'), safe='')
@@ -111,13 +111,26 @@ def _client_links(url: str) -> List[Tuple[str, str]]:
         json.dumps({'server_remote': [f'{_with_fmt(url, "qx")}, tag={VISIBLE_BRAND}']},
                    separators=(',', ':'), ensure_ascii=False), safe='')
     rocket = base64.urlsafe_b64encode(url.encode('utf-8')).decode('ascii').rstrip('=')
+    return {
+        'clash': f'clash://install-config?url={enc}',
+        'singbox': f'sing-box://import-remote-profile?url={singbox}#{quote(VISIBLE_BRAND)}',
+        'stash': f'stash://install-config?url={enc}',
+        'shadowrocket': f'sub://{rocket}',
+        'surge': f'surge:///install-config?url={surge}',
+        'qx': qx,
+    }
+
+
+def _client_links(url: str) -> List[Tuple[str, str]]:
+    """Deep links per client."""
+    links = _deep_link_map(url)
     return [
-        ('Clash / Mihomo', f'clash://install-config?url={enc}'),
-        ('Sing-Box', f'sing-box://import-remote-profile?url={singbox}#{quote(VISIBLE_BRAND)}'),
-        ('Stash', f'stash://install-config?url={enc}'),
-        ('Shadowrocket', f'sub://{rocket}'),
-        ('Surge', f'surge:///install-config?url={surge}'),
-        ('Quantumult X', qx),
+        ('Clash / Mihomo', links['clash']),
+        ('Sing-Box', links['singbox']),
+        ('Stash', links['stash']),
+        ('Shadowrocket', links['shadowrocket']),
+        ('Surge', links['surge']),
+        ('Quantumult X', links['qx']),
     ]
 
 
@@ -125,6 +138,58 @@ def _client_tiles(url: str) -> str:
     return '<div class="client-tiles deep-links">' + ''.join(
         f'<a class="client-tile" href="{_esc(href)}"><span>{_esc(name)}</span>'
         f'{icon("external-link", 15)}</a>' for name, href in _client_links(url)) + '</div>'
+
+
+def _qr_targets(url: str) -> List[Tuple[str, str, str, str]]:
+    """Scannable QR payloads: generic URL first, followed by client deep links."""
+    links = _deep_link_map(url)
+    return [
+        ('raw', '通用订阅', url, '适合 Clash / FlClash / Mihomo / Stash / v2rayNG 等客户端内扫码导入'),
+        ('shadowrocket', 'Shadowrocket', links['shadowrocket'], '小火箭内扫码或相机直达订阅导入'),
+        ('clash', 'Clash 唤起', links['clash'], '手机系统相机扫码直接唤起 Clash / Stash / Mihomo'),
+        ('singbox', 'Sing-Box', links['singbox'], 'Sing-Box 客户端或相机扫码导入（JSON 格式）'),
+        ('surge', 'Surge', links['surge'], 'Surge 客户端或相机扫码导入（CONF 格式）'),
+        ('qx', 'Quantumult X', links['qx'], 'Quantumult X 扫码导入远程配置'),
+    ]
+
+
+def _qr_import_block(url: str) -> str:
+    """Render tabbed inline SVG QR code block for importing a subscription URL."""
+    if not url:
+        return ''
+    tabs: List[str] = []
+    panels: List[str] = []
+    first_desc = ''
+    for key, label, payload, desc in _qr_targets(url):
+        try:
+            svg = qr_svg(payload, label=f'{label}订阅二维码')
+        except ValueError:
+            continue
+        idx = len(tabs)
+        if idx == 0:
+            first_desc = desc
+        active_cls = 'chip is-active' if idx == 0 else 'chip'
+        sel = 'true' if idx == 0 else 'false'
+        hidden_attr = '' if idx == 0 else ' hidden'
+        tabs.append(
+            f'<button type="button" class="{active_cls}" role="tab" '
+            f'aria-selected="{sel}" data-qr-tab="{key}" '
+            f'data-qr-desc="{_esc(desc)}">{_esc(label)}</button>'
+        )
+        panels.append(
+            f'<div class="qr-panel" role="tabpanel" data-qr-panel="{key}"{hidden_attr}>'
+            f'{svg}</div>'
+        )
+    if not tabs:
+        return ''
+    return (
+        '<div class="qr-box" data-qr-box>'
+        f'<div class="qr-head"><p class="section-title">{icon("qrcode", 14)}扫码导入订阅</p></div>'
+        f'<div class="chip-row qr-tabs" role="tablist" aria-label="选择扫码导入格式">{"".join(tabs)}</div>'
+        f'<div class="qr-stage"><div class="qr-frame">{"".join(panels)}</div>'
+        f'<p class="faint qr-caption" data-qr-caption>{_esc(first_desc)}</p></div>'
+        '</div>'
+    )
 
 
 def _sidebar(active: str, role: str, logout_csrf: str) -> str:

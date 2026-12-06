@@ -255,6 +255,15 @@ toast-stack{position:fixed;right:16px;bottom:16px;z-index:80;display:flex;flex-d
 .client-tile svg{color:var(--ink-3);transition:transform .15s,color .15s}
 .client-tile:hover{border-color:var(--accent);background:var(--raised);text-decoration:none}
 .client-tile:hover svg{color:var(--accent);transform:translate(1px,-1px)}
+.qr-box{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.qr-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.qr-head .section-title{margin-bottom:0}
+.qr-tabs{margin-top:10px}
+.qr-stage{display:grid;justify-items:center;margin-top:14px}
+.qr-frame{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:10px;display:inline-flex;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.qr-panel{display:block}
+.qr-code{width:196px;max-width:100%;height:auto;display:block}
+.qr-caption{text-align:center;margin-top:8px}
 .client-app{padding:18px 24px}
 .client-app+.client-app{border-top:1px solid var(--line)}
 .client-app-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}

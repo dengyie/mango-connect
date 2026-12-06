@@ -324,6 +324,58 @@ class ReviewHardeningHttpTests(_HttpHarness):
             resp2 = s.recv(1024)
         self.assertIn(b'400', resp2.splitlines()[0])
 
+    def test_dashboard_and_reveal_render_qr_codes(self):
+        import tokens as tk
+        import users
+        user = users.create_user(users.users_file(), 'qralice', 'qralicepass123')
+        secret = users.load_secret()
+        sess = users.issue_session(secret, user['id'], epoch=0)
+        csrf = users.new_csrf_token()
+        auth_hd = {'Cookie': f'{users.SESSION_COOKIE}={sess}; {users.CSRF_COOKIE}={csrf}'}
+
+        st, _, body = self._req('/dashboard', headers=auth_hd)
+        self.assertEqual(st, 200)
+        dash_html = body.decode('utf-8')
+        self.assertIn('data-qr-box', dash_html)
+        expected_tabs = ('raw', 'shadowrocket', 'clash', 'singbox', 'surge', 'qx')
+        for k in expected_tabs:
+            self.assertIn(f'data-qr-tab="{k}"', dash_html)
+            self.assertIn(f'data-qr-panel="{k}"', dash_html)
+        self.assertIn('<div class="qr-panel" role="tabpanel" data-qr-panel="raw"><svg', dash_html)
+        self.assertIn('role="tabpanel" data-qr-panel="clash" hidden><svg', dash_html)
+        self.assertIn('<svg xmlns="http://www.w3.org/2000/svg"', dash_html)
+        m_before = re.search(r'data-qr-panel="raw">(<svg.*?</svg>)</div>', dash_html, re.S)
+        self.assertIsNotNone(m_before)
+
+        # Rotate token -> reveal_page shows QR codes and /dashboard SVG updates
+        st_rot, _, rot_body = self._req('/dashboard/regen-token', data=f'csrf={csrf}'.encode(), headers=auth_hd)
+        self.assertEqual(st_rot, 200)
+        reveal_html = rot_body.decode('utf-8')
+        self.assertIn('data-qr-box', reveal_html)
+        for k in expected_tabs:
+            self.assertIn(f'data-qr-tab="{k}"', reveal_html)
+        self.assertIn('class="qr-code"', reveal_html)
+
+        st2, _, body2 = self._req('/dashboard', headers=auth_hd)
+        self.assertEqual(st2, 200)
+        m_after = re.search(r'data-qr-panel="raw">(<svg.*?</svg>)</div>', body2.decode('utf-8'), re.S)
+        self.assertIsNotNone(m_after)
+        self.assertNotEqual(m_before.group(1), m_after.group(1))
+
+        # Legacy token fallback (sub_kind='export') also renders valid QR codes across all tabs
+        recs = tk.load(tk.token_file())
+        for r in recs:
+            r.pop('derive_nonce', None)
+        tk.save(tk.token_file(), recs)
+        st3, _, body3 = self._req('/dashboard', headers=auth_hd)
+        self.assertEqual(st3, 200)
+        exp_html = body3.decode('utf-8')
+        self.assertIn('旧版令牌', exp_html)
+        self.assertIn('data-qr-box', exp_html)
+        for k in expected_tabs:
+            self.assertIn(f'data-qr-panel="{k}"', exp_html)
+        self.assertEqual(exp_html.count('class="qr-code"'), len(expected_tabs))
+
 
 class ReviewHardeningUnitTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -771,6 +823,53 @@ class ReviewHardeningUnitTests(unittest.TestCase):
         self.assertTrue((self.root / 'rejected-perm-bad.json').exists())
         self.assertFalse(good_p.exists())
         self.assertEqual(dr['sent'], 1)
+
+    def test_qr_encoder_structure_and_capacity(self):
+        import xml.etree.ElementTree as ET
+        from ui.qr import qr_matrix, qr_svg
+
+        samples = [
+            ('hello', 21, 21),
+            ('中文订阅名称-v1', 21, 33),
+            ('https://clash.example.com/sub/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789', 33, 45),
+            ('https://clash.example.com/sub/export?u=0123456789abcdef&e=1800000000&k=tok&s=' + ('a' * 64) + '&fmt=qx', 49, 97),
+        ]
+        for text, min_n, max_n in samples:
+            m = qr_matrix(text)
+            n = len(m)
+            self.assertGreaterEqual(n, min_n)
+            self.assertLessEqual(n, max_n)
+            self.assertEqual(len(m[0]), n)
+            # 3 finder pattern centers + white separators
+            for r0, c0 in ((0, 0), (0, n - 7), (n - 7, 0)):
+                for dr in range(7):
+                    self.assertTrue(m[r0][c0 + dr])
+                    self.assertTrue(m[r0 + 6][c0 + dr])
+                self.assertTrue(m[r0 + 3][c0 + 3])
+            # Separator cells around top-left finder
+            for i in range(8):
+                self.assertFalse(m[7][i])
+                self.assertFalse(m[i][7])
+            # Timing patterns on row/col 6
+            for i in range(8, n - 8):
+                self.assertEqual(m[6][i], i % 2 == 0)
+                self.assertEqual(m[i][6], i % 2 == 0)
+            # Fixed dark module
+            self.assertTrue(m[n - 8][8])
+
+            svg = qr_svg(text, label='测试二维码', margin=4)
+            root = ET.fromstring(svg)
+            self.assertEqual(root.attrib.get('class'), 'qr-code')
+            self.assertEqual(root.attrib.get('viewBox'), f'0 0 {n + 8} {n + 8}')
+            rects = [el for el in root if el.tag.endswith('rect')]
+            paths = [el for el in root if el.tag.endswith('path')]
+            self.assertEqual(len(rects), 1)
+            self.assertEqual(rects[0].attrib.get('fill'), '#fff')
+            self.assertEqual(len(paths), 1)
+            self.assertEqual(paths[0].attrib.get('fill'), '#111')
+
+        with self.assertRaises(ValueError):
+            qr_matrix('x' * 860)
 
 
 if __name__ == '__main__':

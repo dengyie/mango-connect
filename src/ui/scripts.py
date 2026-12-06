@@ -139,6 +139,21 @@ _COMPONENTS_JS = """  <script>
     if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(v).then(done,function(){if(el.select){el.select();document.execCommand('copy');}done();});}
     else{if(el.select){el.select();document.execCommand('copy');}done();}
   });
+  /* QR format switcher for [data-qr-box] */
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-qr-tab]');if(!b)return;
+    var box=b.closest('[data-qr-box]');if(!box)return;
+    var key=b.getAttribute('data-qr-tab');
+    box.querySelectorAll('[data-qr-tab]').forEach(function(t){
+      var on=t.getAttribute('data-qr-tab')===key;
+      t.classList.toggle('is-active',on);t.setAttribute('aria-selected',on?'true':'false');
+    });
+    box.querySelectorAll('[data-qr-panel]').forEach(function(p){
+      p.hidden=p.getAttribute('data-qr-panel')!==key;
+    });
+    var cap=box.querySelector('[data-qr-caption]');
+    if(cap){cap.textContent=b.getAttribute('data-qr-desc')||'';}
+  });
   </script>""".replace('__ICONS__', json.dumps(_ICONS, ensure_ascii=False))
 
 _BACKDROP_JS = """  <script>
