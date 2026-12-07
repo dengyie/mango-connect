@@ -96,7 +96,7 @@ export const SpotlightGlareCard: React.FC<SpotlightGlareCardProps> = ({
           : undefined,
         transition: coords.isHovered ? "transform 0.1s ease-out" : "transform 0.4s cubic-bezier(0.22, 1, 0.36, 1)",
       }}
-      className={`group relative overflow-hidden rounded-2xl bg-[#faf8f1] dark:bg-[#1a1d24] border border-[#d6d2c2]/80 dark:border-[#2b3038]/80 text-[#22262d] dark:text-[#e9e6db] shadow-[0_1px_0_rgba(34,38,45,0.07),0_5px_16px_rgba(34,38,45,0.07)] dark:shadow-[0_1px_0_rgba(0,0,0,0.4),0_8px_22px_rgba(0,0,0,0.42)] transition-shadow duration-300 hover:shadow-[0_2px_0_rgba(34,38,45,0.08),0_12px_28px_rgba(34,38,45,0.12)] select-none ${className}`}
+      className={`group relative overflow-hidden rounded-2xl bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] shadow-[var(--shadow)] transition-shadow duration-300 hover:shadow-[var(--shadow-lift)] select-none ${className}`}
     >
       {/* Specular glare reflection layer */}
       <div

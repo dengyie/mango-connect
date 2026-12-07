@@ -18,8 +18,8 @@ export interface MetricStripProps {
 }
 
 const toneOf = (delta: number | undefined) => {
-  if (delta === undefined) return "text-zinc-400";
-  return delta > 0 ? "text-emerald-600" : delta < 0 ? "text-rose-600" : "text-zinc-400";
+  if (delta === undefined) return "text-[var(--ink-3)]";
+  return delta > 0 ? "text-[var(--ok)]" : delta < 0 ? "text-[var(--bad)]" : "text-[var(--ink-3)]";
 };
 
 export const MetricStrip: React.FC<MetricStripProps> = ({
@@ -33,7 +33,7 @@ export const MetricStrip: React.FC<MetricStripProps> = ({
     <div
       role="group"
       data-metric-strip
-      className={`flex flex-wrap items-stretch divide-x divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 ${className}`}
+      className={`flex flex-wrap items-stretch divide-x divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
     >
       {metrics.map((metric, index) => {
         const active = index === activeIndex;
@@ -53,25 +53,25 @@ export const MetricStrip: React.FC<MetricStripProps> = ({
                 onMetricClick?.(index, metric);
               }
             }}
-            className={`group flex min-w-[140px] flex-1 cursor-pointer flex-col gap-0.5 px-4 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${
-              active ? "bg-zinc-50 dark:bg-zinc-800/60" : "hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+            className={`group flex min-w-[140px] flex-1 cursor-pointer flex-col gap-0.5 px-4 py-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
+              active ? "bg-[var(--accent-wash)]/70" : "hover:bg-[var(--surface-2)]/50"
             }`}
           >
-            <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-              {metric.icon ? <UiIcon name={metric.icon} size={12} className="text-zinc-400" /> : null}
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[var(--ink-3)]">
+              {metric.icon ? <UiIcon name={metric.icon} size={12} className="text-[var(--accent)]" /> : null}
               {metric.label}
             </span>
             <span className="flex items-baseline gap-2">
-              <span className="text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">{metric.value}</span>
+              <span className="tabular text-xl font-semibold tracking-tight text-[var(--ink)]">{metric.value}</span>
               {metric.delta !== undefined ? (
-                <span className={`flex items-center gap-0.5 text-[10px] font-medium ${deltaTone}`}>
+                <span className={`tabular flex items-center gap-0.5 text-[10px] font-medium ${deltaTone}`}>
                   {deltaIcon ? <UiIcon name={deltaIcon} size={11} /> : null}
                   {metric.delta > 0 ? "+" : ""}
                   {metric.delta}
                   {metric.deltaLabel ? ` ${metric.deltaLabel}` : "%"}
                 </span>
               ) : metric.deltaLabel ? (
-                <span className="text-[10px] font-medium text-zinc-400">{metric.deltaLabel}</span>
+                <span className="text-[10px] font-medium text-[var(--ink-3)]">{metric.deltaLabel}</span>
               ) : null}
             </span>
           </div>

@@ -22,7 +22,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ data }) => {
         interactive={false}
       />
 
-      <div className="relative z-10 w-full max-w-4xl overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--paper-raised)] shadow-[var(--shadow)]">
+      <div className="relative z-10 w-full max-w-4xl overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-lift)]">
         <AuthSplitPanel
           mediaSide="left"
           mediaBackground="cover"
@@ -47,11 +47,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ data }) => {
                   height={36}
                   className="h-9 w-9 shrink-0 object-contain"
                 />
-                <span className="text-xs font-semibold tracking-wider uppercase text-[var(--ink-3)]">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-3)]">
                   {brandTitle}
                 </span>
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)]">
+              <h1 className="font-serif-display text-2xl font-semibold tracking-tight text-[var(--ink)] sm:text-[28px]">
                 登录
               </h1>
               <p className="text-xs leading-relaxed text-[var(--ink-2)]">
@@ -82,7 +82,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ data }) => {
                   defaultValue={data.username}
                   autoFocus={!data.username}
                   placeholder="请输入受邀用户名"
-                  className="w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-3)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
+                  className="w-full rounded-xl border border-[var(--line)] bg-[var(--paper)] px-3.5 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-3)] transition-colors focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
                 />
               </FormField>
 
@@ -95,13 +95,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ data }) => {
                   required
                   autoFocus={Boolean(data.username)}
                   placeholder="请输入密码"
-                  className="w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-3)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
+                  className="w-full rounded-xl border border-[var(--line)] bg-[var(--paper)] px-3.5 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-3)] transition-colors focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
                 />
               </FormField>
 
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-fg)] shadow-xs transition-colors hover:bg-[var(--accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
               >
                 <UiIcon name="log-in" size={16} />
                 <span>登录</span>

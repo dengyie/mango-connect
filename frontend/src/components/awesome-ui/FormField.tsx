@@ -39,32 +39,32 @@ export const FormField: React.FC<FormFieldProps> = ({
   >
     <label
       htmlFor={htmlFor}
-      className="flex items-center gap-1.5 text-sm font-medium text-zinc-800 dark:text-zinc-200"
+      className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]"
     >
       {required ? (
-        <span aria-hidden="true" className="text-rose-500">*</span>
+        <span aria-hidden="true" className="text-[var(--bad)]">*</span>
       ) : null}
       {label}
       {optional ? (
-        <span className="text-xs font-normal text-zinc-400">(Optional)</span>
+        <span className="text-[11px] font-normal text-[var(--ink-3)]">(可选)</span>
       ) : null}
     </label>
     {children}
     {error ? (
-      <p className="flex items-center gap-1 text-xs font-medium text-rose-600 dark:text-rose-400">
+      <p className="flex items-center gap-1 text-xs font-medium text-[var(--bad)]">
         <UiIcon name="alert-triangle" size={12} />
         {error}
       </p>
     ) : hint ? (
-      <p className="text-xs text-zinc-400">{hint}</p>
+      <p className="text-[11px] text-[var(--ink-3)]">{hint}</p>
     ) : null}
     {counter ? (
-      <p className="self-end text-xs tabular-nums text-zinc-400">
+      <p className="tabular self-end text-[11px] text-[var(--ink-3)]">
         {counter.value}/{counter.max}
       </p>
     ) : null}
     {helperFooter ? (
-      <p className="text-xs text-zinc-400">{helperFooter}</p>
+      <p className="text-[11px] text-[var(--ink-3)]">{helperFooter}</p>
     ) : null}
   </div>
 );

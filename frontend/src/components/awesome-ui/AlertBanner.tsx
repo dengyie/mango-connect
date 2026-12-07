@@ -30,42 +30,42 @@ const TONE: Record<
 > = {
   info: {
     icon: "info",
-    iconClass: "text-indigo-500",
-    wrapClass: "border-indigo-200 bg-indigo-50 dark:border-indigo-900/60 dark:bg-indigo-950/40",
-    titleClass: "text-indigo-800 dark:text-indigo-200",
-    bodyClass: "text-indigo-700 dark:text-indigo-300",
-    actionClass: "text-indigo-600 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-200",
-    dismissClass: "text-indigo-400 hover:text-indigo-600 dark:text-indigo-500 dark:hover:text-indigo-300",
+    iconClass: "text-[var(--accent)]",
+    wrapClass: "border-[var(--accent)]/25 bg-[var(--accent-wash)]",
+    titleClass: "text-[var(--ink)]",
+    bodyClass: "text-[var(--ink-2)]",
+    actionClass: "text-[var(--accent-ink)] hover:opacity-80",
+    dismissClass: "text-[var(--ink-3)] hover:text-[var(--ink)]",
     role: "status",
   },
   success: {
     icon: "check-circle",
-    iconClass: "text-emerald-500",
-    wrapClass: "border-emerald-200 bg-emerald-50 dark:border-emerald-900/60 dark:bg-emerald-950/40",
-    titleClass: "text-emerald-800 dark:text-emerald-200",
-    bodyClass: "text-emerald-700 dark:text-emerald-300",
-    actionClass: "text-emerald-600 hover:text-emerald-700 dark:text-emerald-300 dark:hover:text-emerald-200",
-    dismissClass: "text-emerald-400 hover:text-emerald-600 dark:text-emerald-500 dark:hover:text-emerald-300",
+    iconClass: "text-[var(--ok)]",
+    wrapClass: "border-[var(--ok)]/25 bg-[var(--ok-wash)]",
+    titleClass: "text-[var(--ink)]",
+    bodyClass: "text-[var(--ink-2)]",
+    actionClass: "text-[var(--ok)] hover:opacity-80",
+    dismissClass: "text-[var(--ink-3)] hover:text-[var(--ink)]",
     role: "status",
   },
   warning: {
     icon: "alert-triangle",
-    iconClass: "text-amber-500",
-    wrapClass: "border-amber-200 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/40",
-    titleClass: "text-amber-800 dark:text-amber-200",
-    bodyClass: "text-amber-700 dark:text-amber-300",
-    actionClass: "text-amber-600 hover:text-amber-700 dark:text-amber-300 dark:hover:text-amber-200",
-    dismissClass: "text-amber-400 hover:text-amber-600 dark:text-amber-500 dark:hover:text-amber-300",
+    iconClass: "text-[var(--warn)]",
+    wrapClass: "border-[var(--warn)]/30 bg-[var(--warn-wash)]",
+    titleClass: "text-[var(--ink)]",
+    bodyClass: "text-[var(--ink-2)]",
+    actionClass: "text-[var(--warn)] hover:opacity-80",
+    dismissClass: "text-[var(--ink-3)] hover:text-[var(--ink)]",
     role: "alert",
   },
   danger: {
     icon: "circle-x",
-    iconClass: "text-rose-500",
-    wrapClass: "border-rose-200 bg-rose-50 dark:border-rose-900/60 dark:bg-rose-950/40",
-    titleClass: "text-rose-800 dark:text-rose-200",
-    bodyClass: "text-rose-700 dark:text-rose-300",
-    actionClass: "text-rose-600 hover:text-rose-700 dark:text-rose-300 dark:hover:text-rose-200",
-    dismissClass: "text-rose-400 hover:text-rose-600 dark:text-rose-500 dark:hover:text-rose-300",
+    iconClass: "text-[var(--bad)]",
+    wrapClass: "border-[var(--bad)]/30 bg-[var(--bad-wash)]",
+    titleClass: "text-[var(--ink)]",
+    bodyClass: "text-[var(--ink-2)]",
+    actionClass: "text-[var(--bad)] hover:opacity-80",
+    dismissClass: "text-[var(--ink-3)] hover:text-[var(--ink)]",
     role: "alert",
   },
 };
@@ -97,7 +97,7 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
           <button
             type="button"
             onClick={onAction}
-            className={`rounded px-1.5 py-0.5 text-[11px] font-semibold transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${styles.actionClass}`}
+            className={`rounded px-1.5 py-0.5 text-[11px] font-semibold transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${styles.actionClass}`}
           >
             {actionText}
           </button>
@@ -105,9 +105,9 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
         {dismissible && (
           <button
             type="button"
-            aria-label="Dismiss"
+            aria-label="关闭提示"
             onClick={onDismiss}
-            className={`rounded p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${styles.dismissClass}`}
+            className={`rounded p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${styles.dismissClass}`}
           >
             <UiIcon name="x" size={13} />
           </button>

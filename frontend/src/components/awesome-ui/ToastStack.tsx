@@ -16,10 +16,10 @@ export interface ToastStackProps {
 }
 
 const TYPE_META: Record<string, { icon: UiIconName; color: string; bar: string }> = {
-  success: { icon: "check-circle", color: "text-emerald-500", bar: "bg-emerald-500" },
-  error: { icon: "circle-x", color: "text-rose-500", bar: "bg-rose-500" },
-  warning: { icon: "alert-triangle", color: "text-amber-500", bar: "bg-amber-500" },
-  info: { icon: "sparkles", color: "text-sky-500", bar: "bg-sky-500" },
+  success: { icon: "check-circle", color: "text-[var(--ok)]", bar: "bg-[var(--ok)]" },
+  error: { icon: "circle-x", color: "text-[var(--bad)]", bar: "bg-[var(--bad)]" },
+  warning: { icon: "alert-triangle", color: "text-[var(--warn)]", bar: "bg-[var(--warn)]" },
+  info: { icon: "sparkles", color: "text-[var(--accent)]", bar: "bg-[var(--accent)]" },
 };
 
 const ToastCard: React.FC<{
@@ -59,18 +59,18 @@ const ToastCard: React.FC<{
 
   return (
     <div
-      className="relative overflow-hidden flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-lg text-sm text-zinc-800 dark:text-zinc-200 animate-in slide-in-from-right fade-in duration-200"
+      className="relative flex items-center gap-2.5 overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--ink)] shadow-[var(--shadow-lift)] animate-in slide-in-from-right fade-in duration-200"
       role="alert"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
       <UiIcon name={meta.icon} size={16} className={`${meta.color} shrink-0`} />
-      <span className="flex-1 min-w-0">{toast.message}</span>
+      <span className="min-w-0 flex-1 text-xs font-medium">{toast.message}</span>
       <button
         type="button"
         onClick={() => onDismiss?.(toast.id)}
-        className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition-colors shrink-0"
-        aria-label="Dismiss"
+        className="shrink-0 text-[var(--ink-3)] transition-colors hover:text-[var(--ink)]"
+        aria-label="关闭通知"
       >
         <UiIcon name="x" size={14} />
       </button>

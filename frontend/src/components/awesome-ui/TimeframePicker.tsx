@@ -30,7 +30,7 @@ export const TimeframePicker: React.FC<TimeframePickerProps> = ({
       aria-label="Timeframe"
       className={`flex flex-wrap items-center gap-2 ${className}`}
     >
-      <div className="flex items-center overflow-hidden rounded-lg border border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="flex items-center overflow-hidden rounded-xl border border-[var(--line-2)] bg-[var(--surface)]">
         {presets.map((preset) => {
           const active = preset === current;
           return (
@@ -41,10 +41,10 @@ export const TimeframePicker: React.FC<TimeframePickerProps> = ({
               aria-pressed={active ? "true" : "false"}
               disabled={disabled}
               onClick={() => onChange?.(preset)}
-              className={`px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${
+              className={`px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
                 active
-                  ? "bg-indigo-600 text-white"
-                  : "text-zinc-600 hover:bg-zinc-50 dark:text-zinc-400 dark:hover:bg-zinc-800/60"
+                  ? "bg-[var(--accent)] font-semibold text-[var(--accent-fg)]"
+                  : "text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
               } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {preset}
@@ -52,30 +52,30 @@ export const TimeframePicker: React.FC<TimeframePickerProps> = ({
           );
         })}
       </div>
-      <div className="flex items-center overflow-hidden rounded-lg border border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="flex items-center overflow-hidden rounded-xl border border-[var(--line-2)] bg-[var(--surface)]">
         <button
           type="button"
           data-step="-1"
-          aria-label="Previous period"
+          aria-label="上一周期"
           disabled={disabled}
           onClick={() => onStep?.(-1, current)}
-          className="px-2 py-1.5 text-zinc-500 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:text-zinc-400 dark:hover:bg-zinc-800/60"
+          className="px-2 py-1.5 text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
         >
           <UiIcon name="chevron-left" size={13} />
         </button>
         {rangeLabel ? (
-          <span className="flex items-center gap-1.5 border-x border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:text-zinc-200">
-            <UiIcon name="calendar" size={12} className="text-zinc-400" />
+          <span className="tabular flex items-center gap-1.5 border-x border-[var(--line)] px-3 py-1.5 text-xs font-medium text-[var(--ink)]">
+            <UiIcon name="calendar" size={12} className="text-[var(--ink-3)]" />
             {rangeLabel}
           </span>
         ) : null}
         <button
           type="button"
           data-step="1"
-          aria-label="Next period"
+          aria-label="下一周期"
           disabled={disabled}
           onClick={() => onStep?.(1, current)}
-          className="px-2 py-1.5 text-zinc-500 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:text-zinc-400 dark:hover:bg-zinc-800/60"
+          className="px-2 py-1.5 text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
         >
           <UiIcon name="chevron-right" size={13} />
         </button>

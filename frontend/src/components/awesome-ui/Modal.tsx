@@ -48,35 +48,35 @@ export const Modal: React.FC<ModalProps> = ({
         if (dismissible && panelRef.current && !panelRef.current.contains(event.target as Node)) onClose?.();
       }}
     >
-      <div aria-hidden="true" className="absolute inset-0 bg-zinc-950/50 backdrop-blur-[2px]" />
+      <div aria-hidden="true" className="absolute inset-0 bg-black/45 backdrop-blur-[2px]" />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative w-full max-w-md overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-700 dark:bg-zinc-900"
+        className="relative w-full max-w-md overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-lift)]"
       >
         <div className="flex items-start justify-between gap-3 px-5 pt-4">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">{title}</h2>
+            <h2 className="text-sm font-semibold text-[var(--ink)]">{title}</h2>
             {description && (
-              <p className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{description}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">{description}</p>
             )}
           </div>
           {showClose && (
             <button
               type="button"
-              aria-label="Close"
+              aria-label="关闭"
               onClick={onClose}
-              className="shrink-0 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:hover:bg-zinc-800"
+              className="shrink-0 rounded-lg p-1 text-[var(--ink-3)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               <UiIcon name="x" size={14} />
             </button>
           )}
         </div>
-        {children && <div className="px-5 py-4 text-xs text-zinc-600 dark:text-zinc-400">{children}</div>}
+        {children && <div className="px-5 py-4 text-xs text-[var(--ink-2)]">{children}</div>}
         {footer && (
-          <div className="flex items-center justify-end gap-2 border-t border-zinc-100 bg-zinc-50 px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950/50">
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--line)] bg-[var(--surface-2)]/50 px-5 py-3">
             {footer}
           </div>
         )}

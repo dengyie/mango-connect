@@ -91,27 +91,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       aria-label="命令面板"
     >
       <div
-        className={`w-full max-w-lg mx-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${className}`}
+        className={`mx-4 w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-lift)] animate-in fade-in zoom-in-95 duration-150 ${className}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-zinc-100 dark:border-zinc-800">
-          <UiIcon name="search" size={16} className="text-zinc-400 shrink-0" />
+        <div className="flex items-center gap-2.5 border-b border-[var(--line)] px-4 py-3">
+          <UiIcon name="search" size={16} className="shrink-0 text-[var(--ink-3)]" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={placeholder}
-            className="w-full bg-transparent border-none text-sm text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none"
+            className="w-full border-none bg-transparent text-sm text-[var(--ink)] placeholder:text-[var(--ink-3)] focus:outline-none"
           />
-          <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-800 rounded border border-zinc-200 dark:border-zinc-700">
+          <kbd className="font-mono-code hidden rounded border border-[var(--line)] bg-[var(--surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--ink-3)] sm:inline-block">
             ESC
           </kbd>
         </div>
 
         <div className="max-h-72 overflow-y-auto p-1.5" role="listbox">
           {filtered.length === 0 ? (
-            <div className="p-4 text-center text-sm text-zinc-400">无匹配结果</div>
+            <div className="p-6 text-center text-sm text-[var(--ink-3)]">无匹配结果</div>
           ) : (
             filtered.map((item, idx) => {
               const showGroup = item.group && item.group !== lastGroup;
@@ -120,7 +120,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               return (
                 <React.Fragment key={item.id}>
                   {showGroup && (
-                    <div className="px-2.5 pt-2.5 pb-1 text-[10px] uppercase font-semibold tracking-wider text-zinc-400">
+                    <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
                       {item.group}
                     </div>
                   )}
@@ -133,25 +133,31 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       onClose?.();
                     }}
                     onMouseEnter={() => setActiveIndex(idx)}
-                    className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-lg text-left text-sm transition-colors ${
+                    className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-sm transition-colors ${
                       isActive
-                        ? "bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
-                        : "text-zinc-700 dark:text-zinc-300"
+                        ? "bg-[var(--accent-wash)] text-[var(--ink)]"
+                        : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                     }`}
                   >
                     {item.icon && (
-                      <span className="p-1 rounded-md bg-zinc-200/60 dark:bg-zinc-700/60 text-zinc-500 dark:text-zinc-400 shrink-0">
+                      <span
+                        className={`shrink-0 rounded-lg p-1.5 ${
+                          isActive
+                            ? "bg-[var(--surface)] text-[var(--accent)]"
+                            : "bg-[var(--surface-2)] text-[var(--ink-2)]"
+                        }`}
+                      >
                         <UiIcon name={item.icon} size={14} />
                       </span>
                     )}
-                    <span className="flex-1 min-w-0">
-                      <span className="block truncate font-medium">{item.label}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-[var(--ink)]">{item.label}</span>
                       {item.hint && (
-                        <span className="block truncate text-[11px] text-zinc-400">{item.hint}</span>
+                        <span className="block truncate text-[11px] text-[var(--ink-3)]">{item.hint}</span>
                       )}
                     </span>
                     {item.shortcut && (
-                      <kbd className="px-1.5 py-0.5 text-[10px] font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-800 rounded border border-zinc-200 dark:border-zinc-700 shrink-0">
+                      <kbd className="font-mono-code shrink-0 rounded border border-[var(--line)] bg-[var(--surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--ink-3)]">
                         {item.shortcut}
                       </kbd>
                     )}
@@ -163,7 +169,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Shortcut hint bar */}
-        <div className="flex items-center justify-end gap-3 px-4 py-2 border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/30 text-[10px] text-zinc-400 dark:text-zinc-500">
+        <div className="flex items-center justify-end gap-3 border-t border-[var(--line)] bg-[var(--surface-2)]/50 px-4 py-2 text-[10px] text-[var(--ink-3)]">
           {[
             { keys: ["↑", "↓"], label: "选择" },
             { keys: ["↵"], label: "确认" },
@@ -173,7 +179,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               {keys.map((k) => (
                 <kbd
                   key={k}
-                  className="inline-flex min-w-[1.25rem] justify-center px-1 py-0.5 font-mono bg-zinc-100 dark:bg-zinc-800 rounded border border-zinc-200 dark:border-zinc-700"
+                  className="font-mono-code inline-flex min-w-[1.25rem] justify-center rounded border border-[var(--line)] bg-[var(--surface)] px-1 py-0.5"
                 >
                   {k}
                 </kbd>

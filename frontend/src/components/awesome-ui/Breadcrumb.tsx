@@ -48,16 +48,16 @@ export const Breadcrumb: React.FC<BreadcrumbProps> = ({
           return (
             <li key={item ? item.id ?? `${item.label}-${index}` : `ellipsis-${index}`} className="flex items-center gap-1.5">
               {index > 0 && (
-                <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-600">
+                <span aria-hidden="true" className="text-[var(--ink-3)]">
                   <UiIcon name="chevron-right" size={11} />
                 </span>
               )}
               {!item ? (
-                <span className="px-1 text-zinc-400" aria-hidden="true">
+                <span className="px-1 text-[var(--ink-3)]" aria-hidden="true">
                   …
                 </span>
               ) : last ? (
-                <span aria-current="page" className={`${base} font-medium text-zinc-800 dark:text-zinc-100`}>
+                <span aria-current="page" className={`${base} font-semibold text-[var(--ink)]`}>
                   {content}
                 </span>
               ) : item.href ? (
@@ -68,7 +68,7 @@ export const Breadcrumb: React.FC<BreadcrumbProps> = ({
                     event.preventDefault();
                     onNavigate(item, index);
                   }}
-                  className={`${base} text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100`}
+                  className={`${base} text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
                 >
                   {content}
                 </a>
@@ -76,7 +76,7 @@ export const Breadcrumb: React.FC<BreadcrumbProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate?.(item, index)}
-                  className={`${base} text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100`}
+                  className={`${base} text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
                 >
                   {content}
                 </button>

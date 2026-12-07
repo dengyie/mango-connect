@@ -37,20 +37,20 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({
 
   return (
     <div
-      className={`group relative rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 overflow-hidden text-sm font-mono ${className}`}
+      className={`font-mono-code group relative overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--sunken)] text-sm ${className}`}
     >
       {/* Header */}
       {(language || filename || showCopy) && (
-        <div className="flex items-center justify-between px-3.5 py-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-100/60 dark:bg-zinc-900/60">
-          <div className="flex items-center gap-2 min-w-0 text-xs text-zinc-500 dark:text-zinc-400">
-            <UiIcon name="terminal" size={13} className="shrink-0" />
+        <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)]/70 px-3.5 py-2">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-[var(--ink-2)]">
+            <UiIcon name="terminal" size={13} className="shrink-0 text-[var(--ink-3)]" />
             {filename && (
-              <span className="font-medium text-zinc-700 dark:text-zinc-300 truncate">
+              <span className="truncate font-medium text-[var(--ink)]">
                 {filename}
               </span>
             )}
             {language && (
-              <span className="px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-[10px] uppercase font-semibold tracking-wide shrink-0">
+              <span className="shrink-0 rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--ink-2)]">
                 {language}
               </span>
             )}
@@ -59,10 +59,10 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({
             <button
               type="button"
               onClick={handleCopy}
-              className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors shrink-0"
+              className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-[var(--ink-2)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--ink)]"
               aria-label="复制代码"
             >
-              <UiIcon name={copied ? "check" : "copy"} size={13} className={copied ? "text-emerald-500" : ""} />
+              <UiIcon name={copied ? "check" : "copy"} size={13} className={copied ? "text-[var(--ok)]" : ""} />
               <span className="hidden sm:inline">{copied ? "已复制" : "复制"}</span>
             </button>
           )}
@@ -71,7 +71,7 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({
 
       {/* Body */}
       <div
-        className="overflow-auto p-3.5 text-[13px] leading-relaxed text-zinc-800 dark:text-zinc-200"
+        className="overflow-auto p-3.5 text-[13px] leading-relaxed text-[var(--ink)]"
         style={maxHeight ? { maxHeight } : undefined}
       >
         <pre className="whitespace-pre">
@@ -79,7 +79,7 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({
             <code>
               {lines.map((line, idx) => (
                 <div key={idx} className="flex">
-                  <span className="w-8 shrink-0 select-none text-right pr-3 text-zinc-400 dark:text-zinc-600">
+                  <span className="w-8 shrink-0 select-none pr-3 text-right text-[var(--ink-3)]">
                     {idx + 1}
                   </span>
                   <span className="flex-1">{line || " "}</span>

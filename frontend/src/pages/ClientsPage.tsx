@@ -6,6 +6,7 @@ import { SegmentedControl, type SegmentOption } from "../components/awesome-ui/S
 import { SpotlightGlareCard } from "../components/awesome-ui/SpotlightGlareCard";
 import { Tag } from "../components/awesome-ui/Tag";
 import { CodeBlock } from "../components/awesome-ui/CodeBlock";
+import { Stepper, type StepperStep } from "../components/awesome-ui/Stepper";
 import McpConnectPanel, { type McpClientTab } from "../components/awesome-ui/McpConnectPanel";
 import { Accordion, type AccordionItem } from "../components/awesome-ui/Accordion";
 import { UiIcon } from "../components/awesome-ui/UiIcon";
@@ -18,11 +19,29 @@ export interface ClientsPageProps {
   data: Extract<PageBootstrap, { page: "clients" }>;
 }
 
+const POST_INSTALL_STEPS: StepperStep[] = [
+  {
+    id: "install",
+    label: "下载并安装客户端",
+    description: "按当前系统选择推荐包",
+  },
+  {
+    id: "import",
+    label: "在用户中心一键导入",
+    description: "点击导入或扫码添加订阅",
+  },
+  {
+    id: "proxy",
+    label: "开启系统代理",
+    description: "启用连接并自动更新节点",
+  },
+];
+
 const IMPORT_TABS: McpClientTab[] = [
   {
     id: "clash-verge",
     label: "Clash Verge Rev / FlClash",
-    mark: "⚡",
+    mark: "zap",
     steps: [
       "安装并打开 Clash Verge Rev（桌面端）或 FlClash（Android / 桌面端）。",
       "回到本站「用户中心」，点击对应客户端的「一键导入」按钮，或在客户端「订阅 / 配置」页粘贴订阅链接。",
@@ -33,7 +52,7 @@ const IMPORT_TABS: McpClientTab[] = [
   {
     id: "shadowrocket",
     label: "Shadowrocket (iOS)",
-    mark: "🚀",
+    mark: "globe",
     steps: [
       "使用非大陆区 Apple ID 在 App Store 安装 Shadowrocket 并打开一次完成初始化。",
       "回到「用户中心」，点击「Shadowrocket 一键导入」或使用相机/客户端扫描桌面端二维码。",
@@ -43,11 +62,11 @@ const IMPORT_TABS: McpClientTab[] = [
   {
     id: "singbox",
     label: "Sing-Box / Stash / Surge",
-    mark: "📦",
+    mark: "terminal",
     steps: [
       "安装对应客户端后，在「用户中心」选择与客户端匹配的导出格式或直接点击一键导入。",
       "若客户端支持远程配置订阅，请将订阅链接填入「远程配置 / Profile URL」并启用定时更新。",
-      "如需在局域网或命令行验证配置，可在「技术文档」查看各 format 参数说明。",
+      "如需在局域网或命令行验证配置，可在「技术文档」查看各 target 参数说明。",
     ],
     snippet: "/sub/<token>?target=singbox",
   },
@@ -57,7 +76,7 @@ const ANDROID_GUIDE_ITEMS: AccordionItem[] = [
   {
     id: "arch",
     title: "1. 安装包架构如何选择（arm64-v8a / universal）",
-    description: "99% 现代 Android 手机请选择 arm64-v8a，体积更小",
+    description: "主流现代 Android 手机请选择 arm64-v8a，体积更小",
     icon: "cpu",
     defaultOpen: true,
     content:
@@ -103,21 +122,32 @@ const PostInstallGuide: React.FC = () => {
   const handleCopySnippet = async (client: McpClientTab) => {
     if (!client.snippet) return;
     const ok = await copyText(client.snippet);
-    if (ok) {
-      pushToast(`已复制 ${client.label} 示例内容`, "success");
-    } else {
-      pushToast("复制失败，请手动复制", "error");
-    }
+    pushToast(ok ? `已复制 ${client.label} 示例内容` : "复制失败，请手动复制", ok ? "success" : "error");
   };
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-5">
+      <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-[var(--ink)]">
+            快速上手流程
+          </h2>
+          <Tag tone="amber" size="sm" label="3 步完成" icon="check-circle" />
+        </div>
+        <div className="overflow-x-auto pb-1">
+          <Stepper
+            steps={POST_INSTALL_STEPS}
+            current={2}
+            className="min-w-[460px]"
+          />
+        </div>
+      </div>
+
       <McpConnectPanel
         title="安装后如何导入订阅"
         description="客户端安装完成后，前往用户中心一键导入或扫码即可使用。"
         clients={IMPORT_TABS}
         onCopy={handleCopySnippet}
-        className="!border-[var(--line)] !bg-[var(--paper-raised)]"
       />
 
       <AlertBanner
@@ -126,15 +156,12 @@ const PostInstallGuide: React.FC = () => {
         description="Shadowrocket、Stash、Surge、Quantumult X 等工具未在中国大陆区 App Store 上架。请先在 App Store 切换至美区、港区或日区等非大陆区 Apple ID 后下载，安装完成后可切回原账号，不影响日常使用。"
       />
 
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
           <UiIcon name="smartphone" size={16} className="text-[var(--accent)]" />
           <h2>Android 安装指引</h2>
         </div>
-        <Accordion
-          items={ANDROID_GUIDE_ITEMS}
-          className="!border-[var(--line)] !bg-[var(--paper-raised)]"
-        />
+        <Accordion items={ANDROID_GUIDE_ITEMS} />
       </div>
     </section>
   );
@@ -158,7 +185,7 @@ const AppDownloadCard: React.FC<{ app: ClientApp }> = ({ app }) => {
       : undefined;
 
   return (
-    <SpotlightGlareCard glareOpacity={0.2} className="!rounded-2xl">
+    <SpotlightGlareCard glareOpacity={0.18} className="!rounded-2xl">
       <div className="select-text flex h-full flex-col justify-between gap-4 p-5">
         <div className="space-y-3">
           {/* Header */}
@@ -186,19 +213,19 @@ const AppDownloadCard: React.FC<{ app: ClientApp }> = ({ app }) => {
 
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-3)]">
             <span>支持格式：</span>
-            <code className="rounded bg-[var(--paper)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink)]">
+            <code className="font-mono-code rounded bg-[var(--paper)] px-1.5 py-0.5 text-[11px] text-[var(--ink)]">
               {app.fmt}
             </code>
           </div>
 
-          {/* Store button or structured download rows */}
+          {/* Store button or aligned download rows */}
           {app.store && app.url ? (
             <div className="pt-1">
               <a
                 href={app.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 hover:no-underline"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] hover:no-underline"
               >
                 <UiIcon name="external-link" size={13} />
                 <span>前往 App Store{app.price ? ` (${app.price})` : ""}</span>
@@ -218,7 +245,7 @@ const AppDownloadCard: React.FC<{ app: ClientApp }> = ({ app }) => {
                         {file.label}
                       </p>
                       {mirror ? (
-                        <p className="truncate font-mono text-[10.5px] text-[var(--ink-3)]">
+                        <p className="font-mono-code truncate text-[10.5px] text-[var(--ink-3)]">
                           {mirror.name}
                           {mirror.size > 0 ? ` · ${fmtBytes(mirror.size)}` : ""}
                         </p>
@@ -230,7 +257,7 @@ const AppDownloadCard: React.FC<{ app: ClientApp }> = ({ app }) => {
                           <a
                             href={mirror.url}
                             download
-                            className="inline-flex items-center gap-1 rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 hover:no-underline"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] hover:no-underline"
                           >
                             <UiIcon name="download" size={12} />
                             <span>镜像下载</span>
@@ -240,7 +267,7 @@ const AppDownloadCard: React.FC<{ app: ClientApp }> = ({ app }) => {
                               href={mirror.github_url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--paper-raised)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-2)] transition-colors hover:border-[var(--line-2)] hover:text-[var(--ink)] hover:no-underline"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-2)] transition-colors hover:border-[var(--line-2)] hover:text-[var(--ink)] hover:no-underline"
                             >
                               <span>GitHub</span>
                               <UiIcon name="external-link" size={11} />
@@ -252,7 +279,7 @@ const AppDownloadCard: React.FC<{ app: ClientApp }> = ({ app }) => {
                           href={app.releases_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--paper-raised)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:no-underline"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:no-underline"
                         >
                           <span>GitHub 发布页</span>
                           <UiIcon name="external-link" size={11} />
@@ -269,7 +296,7 @@ const AppDownloadCard: React.FC<{ app: ClientApp }> = ({ app }) => {
                 href={app.releases_url || app.url || app.repo_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:no-underline"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:no-underline"
               >
                 <UiIcon name="external-link" size={13} />
                 <span>GitHub 发布页</span>
@@ -425,7 +452,7 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ data }) => {
                   label={`${platform.apps.length} 款`}
                 />
                 {data.device === platform.key && (
-                  <Tag tone="indigo" size="sm" label="已按你的设备置顶" />
+                  <Tag tone="amber" size="sm" label="已按你的设备置顶" icon="star" />
                 )}
               </div>
 
@@ -441,7 +468,7 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ data }) => {
           ))}
         </div>
 
-        {/* Post-install guide, iOS note & Android accordion */}
+        {/* Post-install stepper, McpConnectPanel, iOS note & Android accordion */}
         <PostInstallGuide />
       </div>
     </AppShell>

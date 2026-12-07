@@ -2,7 +2,7 @@
 import React from "react";
 import { UiIcon, type UiIconName } from "./UiIcon";
 
-export type TagTone = "neutral" | "indigo" | "emerald" | "amber" | "rose" | "sky";
+export type TagTone = "neutral" | "accent" | "indigo" | "emerald" | "amber" | "rose" | "sky";
 export type TagSize = "sm" | "md";
 
 export interface TagProps {
@@ -17,12 +17,13 @@ export interface TagProps {
 }
 
 const TONE: Record<TagTone, string> = {
-  neutral: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
-  indigo: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300",
-  emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
-  amber: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
-  rose: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
-  sky: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300",
+  neutral: "bg-[var(--surface-2)] text-[var(--ink-2)]",
+  accent: "bg-[var(--accent-wash)] text-[var(--accent-ink)]",
+  indigo: "bg-[var(--accent-wash)] text-[var(--accent-ink)]",
+  emerald: "bg-[var(--ok-wash)] text-[var(--ok)]",
+  amber: "bg-[var(--warn-wash)] text-[var(--warn)]",
+  rose: "bg-[var(--bad-wash)] text-[var(--bad)]",
+  sky: "bg-[var(--accent-wash)] text-[var(--accent-ink)]",
 };
 
 export const Tag: React.FC<TagProps> = ({ label, tone = "neutral", size = "md", icon, removable = false, onRemove, onClick, className = "" }) => {
@@ -51,7 +52,7 @@ export const Tag: React.FC<TagProps> = ({ label, tone = "neutral", size = "md", 
 
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} className={`${cls} cursor-pointer transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500`}>
+      <button type="button" onClick={onClick} className={`${cls} cursor-pointer transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}>
         {content}
       </button>
     );

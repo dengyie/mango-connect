@@ -1,16 +1,16 @@
 // Source: awesome-ui v3.19.0 llms.txt #232
 /**
  * BentoFeatureGrid - Marketing bento grid: mixed-span feature tiles with
- * icon / title / description and optional embedded media slot, laid out
- * with CSS grid (Krea AI / Magnific bento pattern).
+ * UiIcon / title / description and optional embedded media slot.
  */
 import React from "react";
+import { UiIcon, isUiIconName, type UiIconName } from "./UiIcon";
 
 export interface BentoTile {
   id: string;
   title: string;
   description?: string;
-  icon?: string;
+  icon?: UiIconName | string;
   span?: 1 | 2 | 3;
   media?: string;
 }
@@ -24,17 +24,17 @@ export interface BentoFeatureGridProps {
 }
 
 const DEFAULT_TILES: BentoTile[] = [
-  { id: "t1", title: "Ship faster", description: "Generate production-ready components in one prompt.", icon: "⚡", span: 2 },
-  { id: "t2", title: "Zero blackbox", description: "Every component is a single readable file.", icon: "📄", span: 1 },
-  { id: "t3", title: "Three stacks", description: "React, Vue 3 and Vanilla with aligned APIs.", icon: "🧩", span: 1 },
-  { id: "t4", title: "Mobbin-grade patterns", description: "Visual language borrowed from the best products.", icon: "🎯", span: 2 },
+  { id: "t1", title: "极速下发", description: "受邀账号直接生成独立订阅与扫码导入。", icon: "zap", span: 2 },
+  { id: "t2", title: "多端格式", description: "同时兼容 Mihomo、Stash、Shadowrocket 与 sing-box。", icon: "layers", span: 1 },
+  { id: "t3", title: "实时探活", description: "节点池延迟与可用性透明可见。", icon: "activity", span: 1 },
+  { id: "t4", title: "用量透明", description: "按日与按节点追踪上下行流量明细。", icon: "sparkles", span: 2 },
 ];
 
 const SPAN_CLASS: Record<number, string> = { 2: "sm:col-span-2", 3: "sm:col-span-3" };
 
 export const BentoFeatureGrid: React.FC<BentoFeatureGridProps> = ({
-  title = "Built for the AI era",
-  description = "A curated atomic library assembled from real product patterns.",
+  title = "核心能力",
+  description = "专注稳定、克制与全平台开箱即用的受邀订阅控制台。",
   tiles = DEFAULT_TILES,
   className = "",
   onTileClick,
@@ -42,24 +42,55 @@ export const BentoFeatureGrid: React.FC<BentoFeatureGridProps> = ({
   const list = Array.isArray(tiles) ? tiles : [];
 
   return (
-    <div data-bento-grid className={`w-full rounded-xl border border-zinc-200 bg-zinc-50/60 p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 ${className}`}>
-      <div data-bento-header className="mb-5 text-center">
-        <p data-bento-heading className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">{title}</p>
-        <p data-bento-subtitle className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">{description}</p>
-      </div>
-      <div data-bento-tiles className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div
+      data-bento-grid
+      className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface-2)]/55 p-5 shadow-[var(--shadow)] sm:p-6 ${className}`}
+    >
+      {(title || description) && (
+        <div data-bento-header className="mb-5 text-center">
+          {title && (
+            <p data-bento-heading className="font-serif-display text-xl font-semibold text-[var(--ink)]">
+              {title}
+            </p>
+          )}
+          {description && (
+            <p data-bento-subtitle className="mt-1 text-xs leading-relaxed text-[var(--ink-2)] sm:text-sm">
+              {description}
+            </p>
+          )}
+        </div>
+      )}
+      <div data-bento-tiles className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
         {list.map((tile) => (
           <div
             key={tile.id}
             data-bento-tile={tile.id}
-            onClick={() => onTileClick?.(tile)}
-            className={`group cursor-pointer rounded-xl border border-zinc-200 bg-white p-5 transition-all hover:border-violet-300 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-violet-700 ${SPAN_CLASS[tile.span ?? 1] ?? ""}`}
+            onClick={onTileClick ? () => onTileClick(tile) : undefined}
+            className={`group rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 transition-all hover:border-[var(--accent)]/60 hover:shadow-[var(--shadow-lift)] ${
+              onTileClick ? "cursor-pointer" : ""
+            } ${SPAN_CLASS[tile.span ?? 1] ?? ""}`}
           >
-            {tile.icon ? <div data-bento-icon={tile.id} aria-hidden="true" className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-violet-50 text-lg dark:bg-violet-950/50">{tile.icon}</div> : null}
-            <p data-bento-title={tile.title} className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">{tile.title}</p>
-            <p data-bento-description={tile.id} className="mt-1 text-xs leading-5 text-zinc-500 dark:text-zinc-400">{tile.description || ""}</p>
+            {tile.icon ? (
+              <div
+                data-bento-icon={tile.id}
+                aria-hidden="true"
+                className="mb-3.5 flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-wash)] text-[var(--accent)]"
+              >
+                {isUiIconName(tile.icon) ? (
+                  <UiIcon name={tile.icon} size={18} />
+                ) : (
+                  <UiIcon name="sparkles" size={18} />
+                )}
+              </div>
+            ) : null}
+            <p data-bento-title={tile.title} className="text-sm font-semibold text-[var(--ink)]">
+              {tile.title}
+            </p>
+            <p data-bento-description={tile.id} className="mt-1.5 text-xs leading-relaxed text-[var(--ink-2)]">
+              {tile.description || ""}
+            </p>
             {tile.media ? (
-              <div data-bento-media={tile.id} className="mt-3 overflow-hidden rounded-lg border border-zinc-100 dark:border-zinc-800">
+              <div data-bento-media={tile.id} className="mt-3 overflow-hidden rounded-xl border border-[var(--line)]">
                 <img src={tile.media} alt="" loading="lazy" className="h-28 w-full object-cover" />
               </div>
             ) : null}

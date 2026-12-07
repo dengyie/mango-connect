@@ -18,10 +18,15 @@ export interface NavbarMenu {
 
 export interface NavbarProps {
   brand: string;
+  brandHref?: string;
+  brandNode?: React.ReactNode;
   links?: NavbarLink[];
   menus?: NavbarMenu[];
+  activeHref?: string;
   ctaText?: string;
+  ctaHref?: string;
   onCtaClick?: () => void;
+  rightSlot?: React.ReactNode;
   className?: string;
 }
 
@@ -29,11 +34,23 @@ const Chevron: React.FC<{ open: boolean }> = ({ open }) => (
   <UiIcon
     name="chevron-down"
     size={12}
-    className={`shrink-0 text-zinc-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+    className={`shrink-0 text-[var(--ink-3)] transition-transform duration-200 ${open ? "rotate-180" : ""}`}
   />
 );
 
-export const Navbar: React.FC<NavbarProps> = ({ brand, links = [], menus = [], ctaText, onCtaClick, className = "" }) => {
+export const Navbar: React.FC<NavbarProps> = ({
+  brand,
+  brandHref = "/",
+  brandNode,
+  links = [],
+  menus = [],
+  activeHref,
+  ctaText,
+  ctaHref,
+  onCtaClick,
+  rightSlot,
+  className = "",
+}) => {
   const [openMenu, setOpenMenu] = React.useState<string | null>(null);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -54,76 +71,108 @@ export const Navbar: React.FC<NavbarProps> = ({ brand, links = [], menus = [], c
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
-      <nav className="flex items-center gap-6 border-b border-zinc-200 bg-white px-5 py-3 dark:border-zinc-800 dark:bg-zinc-900">
-        <span className="text-sm font-black text-zinc-900 dark:text-zinc-50">{brand}</span>
-        <div className="flex items-center gap-1">
-          {menus.map((menu) => {
-            const open = openMenu === menu.id;
-            return (
-              <div key={menu.id} className="relative">
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  aria-haspopup="true"
-                  onClick={() => setOpenMenu(open ? null : menu.id)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                    open
-                      ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-50"
-                      : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+      <nav className="border-b border-[var(--line)] bg-[var(--paper)]/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1080px] items-center gap-4 px-4 py-3 sm:gap-6 sm:px-8">
+          {brandNode ?? (
+            <a
+              href={brandHref}
+              className="text-sm font-bold tracking-tight text-[var(--ink)] hover:no-underline"
+            >
+              {brand}
+            </a>
+          )}
+
+          <div className="hidden items-center gap-1 md:flex">
+            {menus.map((menu) => {
+              const open = openMenu === menu.id;
+              return (
+                <div key={menu.id} className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-haspopup="true"
+                    onClick={() => setOpenMenu(open ? null : menu.id)}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      open
+                        ? "bg-[var(--surface-2)] text-[var(--ink)]"
+                        : "text-[var(--ink-2)] hover:bg-[var(--surface-2)]/70 hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    {menu.label}
+                    <Chevron open={open} />
+                  </button>
+                  {open && (
+                    <div className="absolute left-0 top-full z-30 mt-2 flex gap-6 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lift)]">
+                      {menu.columns.map((column, columnIndex) => (
+                        <div key={column.heading ?? columnIndex} className="min-w-36 space-y-1">
+                          {column.heading && (
+                            <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
+                              {column.heading}
+                            </p>
+                          )}
+                          {column.links.map((link) => (
+                            <a
+                              key={link.id ?? link.label}
+                              href={link.href ?? "#"}
+                              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)] hover:no-underline"
+                            >
+                              {link.icon && (
+                                <UiIcon name={link.icon} size={13} className="shrink-0 text-[var(--ink-3)]" />
+                              )}
+                              <span className="flex-1">{link.label}</span>
+                              {link.badge != null && (
+                                <span className="rounded-full bg-[var(--accent-wash)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--accent-ink)]">
+                                  {link.badge}
+                                </span>
+                              )}
+                            </a>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {links.map((link) => {
+              const isActive = Boolean(activeHref && link.href === activeHref);
+              return (
+                <a
+                  key={link.id ?? link.label}
+                  href={link.href ?? "#"}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors hover:no-underline ${
+                    isActive
+                      ? "bg-[var(--accent-wash)] font-semibold text-[var(--accent-ink)]"
+                      : "text-[var(--ink-2)] hover:bg-[var(--surface-2)]/70 hover:text-[var(--ink)]"
                   }`}
                 >
-                  {menu.label}
-                  <Chevron open={open} />
+                  {link.label}
+                </a>
+              );
+            })}
+          </div>
+
+          <div className="ml-auto flex items-center gap-2">
+            {rightSlot}
+            {ctaText &&
+              (ctaHref ? (
+                <a
+                  href={ctaHref}
+                  onClick={onCtaClick}
+                  className="inline-flex items-center rounded-xl bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  {ctaText}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onCtaClick}
+                  className="rounded-xl bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  {ctaText}
                 </button>
-                {open && (
-                  <div className="absolute left-0 top-full z-30 mt-2 flex gap-6 rounded-xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
-                    {menu.columns.map((column, columnIndex) => (
-                      <div key={column.heading ?? columnIndex} className="min-w-36 space-y-1">
-                        {column.heading && (
-                          <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">{column.heading}</p>
-                        )}
-                        {column.links.map((link) => (
-                          <a
-                            key={link.id ?? link.label}
-                            href={link.href ?? "#"}
-                            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                          >
-                            {link.icon && <UiIcon name={link.icon} size={13} className="shrink-0 text-zinc-400" />}
-                            <span className="flex-1">{link.label}</span>
-                            {link.badge != null && (
-                              <span className="rounded-full bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300">
-                                {link.badge}
-                              </span>
-                            )}
-                          </a>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          {links.map((link) => (
-            <a
-              key={link.id ?? link.label}
-              href={link.href ?? "#"}
-              className="rounded-md px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-            >
-              {link.label}
-            </a>
-          ))}
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          {ctaText && (
-            <button
-              type="button"
-              onClick={onCtaClick}
-              className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-            >
-              {ctaText}
-            </button>
-          )}
+              ))}
+          </div>
         </div>
       </nav>
     </div>

@@ -1,16 +1,14 @@
 // Source: awesome-ui v3.19.0 llms.txt #203
 /**
- * DocsPageLayout - Documentation page shell: left nav with top links and
- * grouped sections, center article with title, Copy page button, callout,
- * cards grid and code examples, right "On this page" table of contents
- * with active highlight (Mintlify docs pattern).
+ * DocsPageLayout - 文档阅读壳层：支持可选左侧目录、中心正文区（复制本页、提示框、卡片网格、代码块）与右侧悬浮本页目录。
  */
 import React from "react";
+import { UiIcon, isUiIconName, type UiIconName } from "./UiIcon";
 
 export interface DocsNavItem {
   id: string;
   label: string;
-  icon?: string;
+  icon?: UiIconName | string;
   badge?: string;
 }
 
@@ -22,7 +20,7 @@ export interface DocsNavGroup {
 export interface DocsCard {
   title: string;
   description: string;
-  icon?: string;
+  icon?: UiIconName | string;
   href?: string;
 }
 
@@ -47,6 +45,7 @@ export interface DocsTocItem {
 export interface DocsPageLayoutProps {
   topLinks?: DocsNavItem[];
   navGroups?: DocsNavGroup[];
+  hideLeftNav?: boolean;
   title?: string;
   copyLabel?: string;
   blocks?: DocsBlock[];
@@ -59,71 +58,13 @@ export interface DocsPageLayoutProps {
 }
 
 export default function DocsPageLayout({
-  topLinks = [
-    { id: "documentation", label: "Documentation", icon: "📘" },
-    { id: "blog", label: "Blog", icon: "📰" },
-  ],
-  navGroups = [
-    {
-      label: "Getting Started",
-      items: [
-        { id: "introduction", label: "Introduction" },
-        { id: "quickstart", label: "Quickstart", badge: "Start here" },
-        { id: "development", label: "Development" },
-      ],
-    },
-    {
-      label: "Essentials",
-      items: [
-        { id: "routing", label: "Routing" },
-        { id: "metadata", label: "Metadata" },
-        { id: "images", label: "Images" },
-      ],
-    },
-  ],
-  title = "Quickstart",
-  copyLabel = "Copy page",
-  blocks = [
-    {
-      type: "callout",
-      tone: "info",
-      title: "New to Mintlify?",
-      text: "Start here to learn how to build, preview and deploy your documentation.",
-    },
-    {
-      type: "paragraph",
-      text: "This guide walks you through setting up a local development environment, writing your first page and deploying to production.",
-    },
-    {
-      type: "heading",
-      text: "Create a new project",
-      anchor: "create-a-new-project",
-    },
-    {
-      type: "code",
-      example: {
-        filename: "Terminal",
-        language: "bash",
-        code: 'npx mintlify init && npx mintlify dev',
-      },
-    },
-    {
-      type: "heading",
-      text: "Cards",
-      anchor: "cards",
-    },
-    {
-      type: "cards",
-      cards: [
-        { title: "Quickstart", description: "Get your docs running in minutes.", icon: "🚀", href: "/quickstart" },
-        { title: "Theming", description: "Customize colors, fonts and layout.", icon: "🎨", href: "/theming" },
-      ],
-    },
-  ],
-  toc = [
-    { id: "create-a-new-project", label: "Create a new project" },
-    { id: "cards", label: "Cards" },
-  ],
+  topLinks = [],
+  navGroups = [],
+  hideLeftNav = false,
+  title = "接入文档",
+  copyLabel = "复制本页",
+  blocks = [],
+  toc = [],
   activeTocId = "",
   className = "",
   onNavClick,
@@ -133,109 +74,181 @@ export default function DocsPageLayout({
   const [activeId, setActiveId] = React.useState(activeTocId || toc[0]?.id || "");
   const [copied, setCopied] = React.useState(false);
 
+  React.useEffect(() => {
+    if (activeTocId) setActiveId(activeTocId);
+  }, [activeTocId]);
+
   const calloutStyles: Record<string, string> = {
-    info: "border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-900 dark:bg-sky-950/50 dark:text-sky-200",
-    success: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200",
-    warning: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200",
+    info: "border-[var(--accent)]/25 bg-[var(--accent-wash)] text-[var(--ink)]",
+    success: "border-[var(--ok)]/25 bg-[var(--ok-wash)] text-[var(--ink)]",
+    warning: "border-[var(--warn)]/30 bg-[var(--warn-wash)] text-[var(--ink)]",
   };
-  const calloutIcon: Record<string, string> = { info: "ℹ️", success: "✅", warning: "⚠️" };
+  const calloutIconName: Record<string, UiIconName> = {
+    info: "info",
+    success: "check-circle",
+    warning: "alert-triangle",
+  };
+  const calloutIconColor: Record<string, string> = {
+    info: "text-[var(--accent)]",
+    success: "text-[var(--ok)]",
+    warning: "text-[var(--warn)]",
+  };
 
   const renderBlock = (block: DocsBlock, index: number) => {
     if (block.type === "paragraph") {
-      return <p key={index} className="text-sm leading-6 text-zinc-600 dark:text-zinc-300">{block.text}</p>;
+      return (
+        <p key={index} className="text-sm leading-7 text-[var(--ink-2)]">
+          {block.text}
+        </p>
+      );
     }
     if (block.type === "callout") {
+      const tone = block.tone ?? "info";
       return (
-        <div key={index} data-docspage-callout className={`rounded-xl border p-4 ${calloutStyles[block.tone ?? "info"]}`}>
-          <p className="flex items-center gap-2 text-sm font-semibold">
-            <span aria-hidden="true">{calloutIcon[block.tone ?? "info"]}</span>
-            {block.title}
+        <div
+          key={index}
+          data-docspage-callout
+          className={`rounded-2xl border p-4 ${calloutStyles[tone] ?? calloutStyles.info}`}
+        >
+          {block.title && (
+            <p className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+              <UiIcon
+                name={calloutIconName[tone] ?? "info"}
+                size={15}
+                className={calloutIconColor[tone] ?? "text-[var(--accent)]"}
+              />
+              <span>{block.title}</span>
+            </p>
+          )}
+          <p className={`${block.title ? "mt-1.5" : ""} text-sm leading-relaxed text-[var(--ink-2)]`}>
+            {block.text}
           </p>
-          <p className="mt-1 text-sm leading-6 opacity-90">{block.text}</p>
         </div>
       );
     }
     if (block.type === "heading") {
       return (
-        <h2 key={index} id={block.anchor} data-docspage-heading={block.anchor} className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
+        <h2
+          key={index}
+          id={block.anchor}
+          data-docspage-heading={block.anchor}
+          className="font-serif-display scroll-mt-20 pt-2 text-xl font-semibold text-[var(--ink)]"
+        >
           {block.text}
         </h2>
       );
     }
     if (block.type === "cards") {
       return (
-        <div key={index} data-docspage-cards className="grid gap-3 sm:grid-cols-2">
+        <div key={index} data-docspage-cards className="grid gap-3.5 sm:grid-cols-2">
           {block.cards.map((card) => (
             <a
               key={card.title}
               data-docspage-card={card.title}
               href={card.href ?? "#"}
-              className="rounded-xl border border-zinc-200 p-4 transition-colors hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/50"
+              className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-xs transition-all hover:border-[var(--accent)]/60 hover:bg-[var(--surface-2)]/40 hover:no-underline"
             >
-              <p className="flex items-center gap-2 text-sm font-bold text-zinc-900 dark:text-zinc-50">
-                {card.icon && <span aria-hidden="true">{card.icon}</span>}
+              <p className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+                {card.icon &&
+                  (isUiIconName(card.icon) ? (
+                    <UiIcon name={card.icon} size={15} className="text-[var(--accent)]" />
+                  ) : (
+                    <span aria-hidden="true">{card.icon}</span>
+                  ))}
                 {card.title}
               </p>
-              <p className="mt-1 text-xs leading-5 text-zinc-500 dark:text-zinc-400">{card.description}</p>
+              <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-2)]">{card.description}</p>
             </a>
           ))}
         </div>
       );
     }
     return (
-      <div key={index} data-docspage-code className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 dark:border-zinc-800">
-        <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2">
-          <span className="text-xs font-medium text-zinc-400">{block.example.filename}</span>
-          <span className="text-[10px] uppercase tracking-wide text-zinc-500">{block.example.language}</span>
+      <div
+        key={index}
+        data-docspage-code
+        className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--sunken)]"
+      >
+        <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)]/60 px-4 py-2">
+          <span className="text-xs font-medium text-[var(--ink-2)]">{block.example.filename}</span>
+          <span className="font-mono-code text-[10px] uppercase tracking-wide text-[var(--ink-3)]">
+            {block.example.language}
+          </span>
         </div>
-        <pre className="overflow-x-auto px-4 py-3 text-xs leading-5 text-zinc-200"><code>{block.example.code}</code></pre>
+        <pre className="font-mono-code overflow-x-auto px-4 py-3 text-xs leading-relaxed text-[var(--ink)]">
+          <code>{block.example.code}</code>
+        </pre>
       </div>
     );
   };
 
+  const gridCols = hideLeftNav
+    ? "lg:grid-cols-[minmax(0,1fr)_210px]"
+    : "lg:grid-cols-[220px_minmax(0,1fr)_200px]";
+
   return (
-    <div data-docspage className={`grid w-full gap-8 lg:grid-cols-[220px_minmax(0,1fr)_200px] ${className}`}>
+    <div data-docspage className={`grid w-full gap-8 ${gridCols} ${className}`}>
       {/* left nav */}
-      <nav data-docspage-nav className="hidden lg:block">
-        <div className="space-y-1">
-          {topLinks.map((link) => (
-            <button
-              key={link.id}
-              data-docspage-toplink={link.id}
-              type="button"
-              onClick={() => onNavClick?.(link)}
-              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm font-semibold text-zinc-800 transition-colors hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
-            >
-              {link.icon && <span aria-hidden="true">{link.icon}</span>}
-              {link.label}
-            </button>
-          ))}
-        </div>
-        {navGroups.map((group) => (
-          <div key={group.label} data-docspage-group={group.label} className="mt-5">
-            <p className="px-3 text-[11px] font-bold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">{group.label}</p>
-            <div className="mt-1.5 space-y-0.5">
-              {group.items.map((item) => (
+      {!hideLeftNav && (
+        <nav data-docspage-nav className="hidden lg:block">
+          {topLinks.length > 0 && (
+            <div className="space-y-1">
+              {topLinks.map((link) => (
                 <button
-                  key={item.id}
-                  data-docspage-navitem={item.id}
+                  key={link.id}
+                  data-docspage-toplink={link.id}
                   type="button"
-                  onClick={() => onNavClick?.(item)}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                  onClick={() => onNavClick?.(link)}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-2)]"
                 >
-                  <span className="truncate">{item.label}</span>
-                  {item.badge && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">{item.badge}</span>}
+                  {link.icon &&
+                    (isUiIconName(link.icon) ? (
+                      <UiIcon name={link.icon} size={15} className="text-[var(--accent)]" />
+                    ) : (
+                      <span aria-hidden="true">{link.icon}</span>
+                    ))}
+                  {link.label}
                 </button>
               ))}
             </div>
-          </div>
-        ))}
-      </nav>
+          )}
+          {navGroups.map((group) => (
+            <div key={group.label} data-docspage-group={group.label} className="mt-5">
+              <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-[var(--ink-3)]">
+                {group.label}
+              </p>
+              <div className="mt-1.5 space-y-0.5">
+                {group.items.map((item) => (
+                  <button
+                    key={item.id}
+                    data-docspage-navitem={item.id}
+                    type="button"
+                    onClick={() => onNavClick?.(item)}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
+                  >
+                    <span className="truncate">{item.label}</span>
+                    {item.badge && (
+                      <span className="rounded-full bg-[var(--accent-wash)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-ink)]">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </nav>
+      )}
 
       {/* center article */}
       <article data-docspage-article className="min-w-0">
-        <div className="flex items-center justify-between gap-4">
-          <h1 data-docspage-title className="text-3xl font-black tracking-tight text-zinc-900 dark:text-zinc-50">{title}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
+          <h1
+            data-docspage-title
+            className="font-serif-display text-2xl font-semibold tracking-tight text-[var(--ink)] sm:text-3xl"
+          >
+            {title}
+          </h1>
           <button
             data-docspage-copy
             type="button"
@@ -244,42 +257,51 @@ export default function DocsPageLayout({
               onCopyPage?.();
               window.setTimeout(() => setCopied(false), 1500);
             }}
-            className="shrink-0 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--line-2)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-2)]"
           >
-            {copied ? "✓ Copied" : `⧉ ${copyLabel}`}
+            <UiIcon name={copied ? "check" : "copy"} size={13} className="text-[var(--accent)]" />
+            <span>{copied ? "已复制" : copyLabel}</span>
           </button>
         </div>
-        <div data-docspage-content className="mt-6 space-y-4">{blocks.map(renderBlock)}</div>
+        <div data-docspage-content className="mt-6 space-y-5">
+          {blocks.map(renderBlock)}
+        </div>
       </article>
 
       {/* right toc */}
-      <aside data-docspage-toc className="hidden lg:block">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">On this page</p>
-        <div className="mt-3 space-y-1 border-l border-zinc-200 dark:border-zinc-800">
-          {toc.map((item) => {
-            const active = item.id === activeId;
-            return (
-              <button
-                key={item.id}
-                data-docspage-tocitem={item.id}
-                data-docspage-toc-active={active ? "true" : "false"}
-                type="button"
-                onClick={() => {
-                  setActiveId(item.id);
-                  onTocClick?.(item);
-                }}
-                className={`-ml-px block w-full border-l-2 px-3 py-1 text-left text-xs transition-colors ${
-                  active
-                    ? "border-zinc-900 font-semibold text-zinc-900 dark:border-zinc-100 dark:text-zinc-100"
-                    : "border-transparent text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </aside>
+      {toc.length > 0 && (
+        <aside data-docspage-toc className="hidden lg:sticky lg:top-8 lg:block lg:self-start">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
+            本页目录
+          </p>
+          <div className="mt-3 space-y-1 border-l border-[var(--line)]">
+            {toc.map((item) => {
+              const active = item.id === activeId;
+              return (
+                <button
+                  key={item.id}
+                  data-docspage-tocitem={item.id}
+                  data-docspage-toc-active={active ? "true" : "false"}
+                  type="button"
+                  onClick={() => {
+                    setActiveId(item.id);
+                    onTocClick?.(item);
+                  }}
+                  className={`-ml-px block w-full border-l-2 px-3 py-1.5 text-left text-xs transition-colors ${
+                    active
+                      ? "border-[var(--accent)] font-semibold text-[var(--ink)]"
+                      : "border-transparent text-[var(--ink-2)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+      )}
     </div>
   );
 }
+
+export { DocsPageLayout };

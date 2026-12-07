@@ -4,7 +4,8 @@ import { UiIcon, UiIconName } from "./UiIcon";
 
 export interface StatCardProps {
   label: string;
-  value: string | number;
+  value: React.ReactNode;
+  subtitle?: React.ReactNode;
   delta?: number;
   deltaLabel?: string;
   trend?: number[];
@@ -27,13 +28,13 @@ const Sparkline: React.FC<{ data: number[]; positive: boolean }> = ({ data, posi
     })
     .join(" ");
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="h-7 w-24" fill="none" aria-hidden="true">
+    <svg viewBox={`0 0 ${width} ${height}`} className="h-7 w-24 shrink-0" fill="none" aria-hidden="true">
       <polyline
         points={points}
-        strokeWidth="1.5"
+        strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className={positive ? "stroke-emerald-500" : "stroke-red-500"}
+        stroke={positive ? "var(--ok)" : "var(--bad)"}
       />
     </svg>
   );
@@ -42,6 +43,7 @@ const Sparkline: React.FC<{ data: number[]; positive: boolean }> = ({ data, posi
 export const StatCard: React.FC<StatCardProps> = ({
   label,
   value,
+  subtitle,
   delta,
   deltaLabel,
   trend,
@@ -51,34 +53,39 @@ export const StatCard: React.FC<StatCardProps> = ({
   const positive = (delta ?? 0) >= 0;
   return (
     <div
-      className={`rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 ${className}`}
+      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] sm:p-5 ${className}`}
     >
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-zinc-500 dark:text-zinc-400">{label}</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-[var(--ink-2)]">{label}</span>
         {icon && (
-          <span className="text-zinc-400 dark:text-zinc-500">
-            <UiIcon name={icon} size={16} />
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent-wash)] text-[var(--accent)]">
+            <UiIcon name={icon} size={15} />
           </span>
         )}
       </div>
 
-      <div className="mt-2 flex items-end justify-between gap-3">
-        <div>
-          <div className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">{value}</div>
+      <div className="mt-2.5 flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <div className="tabular text-2xl font-semibold tracking-tight text-[var(--ink)]">{value}</div>
+          {subtitle && (
+            <div className="mt-1 text-xs leading-snug text-[var(--ink-3)]">{subtitle}</div>
+          )}
           {typeof delta === "number" && (
-            <div className="mt-1 flex items-center gap-1">
+            <div className="mt-1.5 flex items-center gap-1">
               <UiIcon
                 name={positive ? "trending-up" : "trending-down"}
                 size={13}
-                className={positive ? "text-emerald-500" : "text-red-500"}
+                className={positive ? "text-[var(--ok)]" : "text-[var(--bad)]"}
               />
-              <span className={`text-[11px] font-medium ${positive ? "text-emerald-600 dark:text-emerald-500" : "text-red-600 dark:text-red-500"}`}>
+              <span
+                className={`tabular text-[11px] font-semibold ${
+                  positive ? "text-[var(--ok)]" : "text-[var(--bad)]"
+                }`}
+              >
                 {positive ? "+" : ""}
                 {delta}%
               </span>
-              {deltaLabel && (
-                <span className="text-[11px] text-zinc-400 dark:text-zinc-500">{deltaLabel}</span>
-              )}
+              {deltaLabel && <span className="text-[11px] text-[var(--ink-3)]">{deltaLabel}</span>}
             </div>
           )}
         </div>

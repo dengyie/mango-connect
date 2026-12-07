@@ -22,9 +22,9 @@ export const usageTone = (used: number, limit: number): UsageMeterTone => {
 };
 
 const TONE = {
-  ok: { bar: "bg-indigo-500", text: "text-indigo-600 dark:text-indigo-400" },
-  warning: { bar: "bg-amber-500", text: "text-amber-600 dark:text-amber-400" },
-  danger: { bar: "bg-rose-500", text: "text-rose-600 dark:text-rose-400" },
+  ok: { bar: "bg-[var(--accent)]", text: "text-[var(--accent-ink)]" },
+  warning: { bar: "bg-[var(--warn)]", text: "text-[var(--warn)]" },
+  danger: { bar: "bg-[var(--bad)]", text: "text-[var(--bad)]" },
 };
 
 export const UsageMeter: React.FC<UsageMeterProps> = ({
@@ -42,26 +42,27 @@ export const UsageMeter: React.FC<UsageMeterProps> = ({
   const styles = TONE[tone];
 
   return (
-    <div className={`rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
+    <div className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] ${className}`}>
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-100">{label}</p>
-        <p className={`text-xs font-bold tabular-nums ${styles.text}`}>{percent}%</p>
+        <p className="text-xs font-semibold text-[var(--ink)]">{label}</p>
+        <p className={`tabular text-xs font-bold ${styles.text}`}>{percent}%</p>
       </div>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface-2)]">
         <div className={`h-full rounded-full transition-[width] duration-500 ${styles.bar}`} style={{ width: `${ratio * 100}%` }} />
       </div>
-      <div className="mt-1.5 flex items-center justify-between text-[10.5px] tabular-nums text-zinc-500 dark:text-zinc-400">
+      <div className="tabular mt-2 flex items-center justify-between text-[11px] text-[var(--ink-2)]">
         <span>
           {used.toLocaleString()} / {limit.toLocaleString()}
           {unit && ` ${unit}`}
         </span>
         {showLegend && remaining > 0 && (
-          <span className="inline-flex items-center gap-1">
-            <UiIcon name="clock" size={10} />
-            {remaining.toLocaleString()} 剩余
+          <span className="inline-flex items-center gap-1 text-[var(--ink-3)]">
+            <UiIcon name="clock" size={11} />
+            剩余 {remaining.toLocaleString()}
+            {unit ? ` ${unit}` : ""}
           </span>
         )}
-        {showLegend && remaining <= 0 && <span className="font-semibold text-rose-500">已达上限</span>}
+        {showLegend && remaining <= 0 && <span className="font-semibold text-[var(--bad)]">已达上限</span>}
       </div>
     </div>
   );

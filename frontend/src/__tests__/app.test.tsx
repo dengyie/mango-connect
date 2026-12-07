@@ -56,8 +56,13 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       formatCount: 5,
     };
 
-    it("renders anon landing without /clients, 进入用户中心, or mango-share, and shows /login CTA", () => {
+    it("renders anon landing in PublicShell without sidebar, /clients, 进入用户中心, or mango-share, and shows /login CTA + core bands", () => {
       render(<App bootstrap={{ ...baseLanding, role: "anon" }} />);
+
+      // PublicShell top Navbar + FooterSection, NO 248px sidebar
+      expect(document.querySelector("[data-side-nav]")).not.toBeInTheDocument();
+      expect(document.querySelector("header nav")).toBeInTheDocument();
+      expect(document.querySelector("footer")).toBeInTheDocument();
 
       expect(
         screen.getByText("受邀制节点订阅，配置下载与节点现状都在用户中心")
@@ -68,31 +73,67 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(screen.queryByText("进入用户中心")).not.toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(/mango-share/i);
 
-      // /login CTA & nav link exist
-      expect(screen.getAllByRole("button", { name: "登录" }).length).toBeGreaterThanOrEqual(1);
-      expect(document.querySelector('[data-nav-id="login"]')).toBeInTheDocument();
-      expect(document.querySelector('a[href="/login"]')).toBeInTheDocument();
+      // /login CTA & nav link + invite hint
+      expect(screen.getByRole("button", { name: "登录" })).toBeInTheDocument();
+      expect(document.querySelector('header a[href="/login"]')).toBeInTheDocument();
+      expect(screen.getByText("未获取链接？联系分享者。")).toBeInTheDocument();
+
+      // StatsBand, Stepper, BentoFeatureGrid (UiIcons, zero emojis), LogoCloud
+      expect(document.querySelector("[data-stats-band]")).toBeInTheDocument();
+      expect(screen.getByText("受邀接入流程")).toBeInTheDocument();
+      expect(screen.getByText("获取受邀账号")).toBeInTheDocument();
+
+      const bentoGrid = document.querySelector("[data-bento-grid]") as HTMLElement;
+      expect(bentoGrid).toBeInTheDocument();
+      expect(bentoGrid.querySelectorAll("[data-bento-icon] svg").length).toBe(4);
+      expect(bentoGrid.textContent).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
+
+      expect(document.querySelector("[data-logocloud]")).toBeInTheDocument();
     });
 
-    it("renders user landing with /dashboard, /nodes, and /clients links", () => {
+    it("renders user landing with PublicShell top nav & footer links (/dashboard, /nodes, /clients) and working CTA", async () => {
+      const user = userEvent.setup();
+      const assignSpy = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign: assignSpy });
+
       render(<App bootstrap={{ ...baseLanding, role: "user" }} />);
 
-      expect(screen.getByRole("button", { name: "进入用户中心" })).toBeInTheDocument();
-      expect(screen.getAllByRole("button", { name: "节点现状" }).length).toBeGreaterThanOrEqual(1);
-      expect(document.querySelector('[data-nav-id="nodes"]')).toBeInTheDocument();
-      expect(document.querySelector('a[href="/dashboard"]')).toBeInTheDocument();
-      expect(document.querySelector('a[href="/nodes"]')).toBeInTheDocument();
-      expect(document.querySelector('a[href="/clients"]')).toBeInTheDocument();
+      expect(document.querySelector("[data-side-nav]")).not.toBeInTheDocument();
+
+      const primaryCta = screen.getByRole("button", { name: "进入用户中心" });
+      expect(primaryCta).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "节点现状" })).toBeInTheDocument();
+
+      expect(document.querySelector('header nav a[href="/dashboard"]')).toBeInTheDocument();
+      expect(document.querySelector('header nav a[href="/nodes"]')).toBeInTheDocument();
+      expect(document.querySelector('header nav a[href="/clients"]')).toBeInTheDocument();
+      expect(document.querySelector('footer a[href="/dashboard"]')).toBeInTheDocument();
+      expect(document.querySelector('footer a[href="/nodes"]')).toBeInTheDocument();
+      expect(document.querySelector('footer a[href="/clients"]')).toBeInTheDocument();
+
+      await user.click(primaryCta);
+      expect(assignSpy).toHaveBeenCalledWith("/dashboard");
     });
 
-    it("renders admin landing with /dashboard, /nodes, /clients, and admin nav routes", () => {
+    it("renders admin landing with /dashboard, /nodes, /clients, and admin nav/footer routes", async () => {
+      const user = userEvent.setup();
+      const assignSpy = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign: assignSpy });
+
       render(<App bootstrap={{ ...baseLanding, role: "admin" }} />);
 
-      expect(screen.getByRole("button", { name: "进入用户中心" })).toBeInTheDocument();
-      expect(document.querySelector('a[href="/dashboard"]')).toBeInTheDocument();
-      expect(document.querySelector('a[href="/nodes"]')).toBeInTheDocument();
-      expect(document.querySelector('a[href="/clients"]')).toBeInTheDocument();
-      expect(screen.getByText("用户管理")).toBeInTheDocument();
+      const primaryCta = screen.getByRole("button", { name: "进入用户中心" });
+      expect(primaryCta).toBeInTheDocument();
+      expect(document.querySelector('header nav a[href="/dashboard"]')).toBeInTheDocument();
+      expect(document.querySelector('header nav a[href="/nodes"]')).toBeInTheDocument();
+      expect(document.querySelector('header nav a[href="/clients"]')).toBeInTheDocument();
+      expect(document.querySelector('header nav a[href="/admin"]')).toBeInTheDocument();
+      expect(document.querySelector('footer a[href="/admin"]')).toBeInTheDocument();
+      expect(document.querySelector('footer a[href="/admin/audit"]')).toBeInTheDocument();
+      expect(screen.getAllByText("用户管理").length).toBeGreaterThanOrEqual(1);
+
+      await user.click(primaryCta);
+      expect(assignSpy).toHaveBeenCalledWith("/dashboard");
     });
   });
 
@@ -120,13 +161,16 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(screen.getByText("无法登录")).toBeInTheDocument();
       expect(screen.getByText("用户名或密码错误")).toBeInTheDocument();
 
-      const usernameInput = document.querySelector('input[name="username"]') as HTMLInputElement;
-      const passwordInput = document.querySelector('input[name="password"]') as HTMLInputElement;
+      const usernameInput = document.getElementById("f-user") as HTMLInputElement;
+      const passwordInput = document.getElementById("f-pass") as HTMLInputElement;
       expect(usernameInput).toBeInTheDocument();
+      expect(usernameInput).toHaveAttribute("name", "username");
       expect(usernameInput.value).toBe("alice");
       expect(passwordInput).toBeInTheDocument();
+      expect(passwordInput).toHaveAttribute("name", "password");
       expect(passwordInput.type).toBe("password");
 
+      expect(screen.getByText(/受邀制私有节点订阅 · 3x-ui 逐字节对齐/)).toBeInTheDocument();
       expect(document.querySelector('[data-mode="dark"]')).not.toBeInTheDocument();
       expect(document.querySelector('a[href="/clients"]')).not.toBeInTheDocument();
     });
@@ -165,30 +209,64 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       err: "",
     };
 
-    it("renders KPIs, UsageMeter, yml/client links, readonly sub-url with copy toast, 7 QR targets, regen ConfirmDialog, and password form", async () => {
+    it("renders ProfileHeader, 4 StatCards, UsageMeter + ActivityRings, ResourceList, OnboardingChecklist, single LiquidGlass with flat QrImportCard, regen ConfirmDialog, and password form", async () => {
       const user = userEvent.setup();
       const writeText = mockClipboard();
 
       render(<App bootstrap={dashboardData} />);
 
-      // KPIs & UsageMeter
+      // ProfileHeader (username, role/status tags, shortcut links)
+      expect(screen.getByRole("heading", { level: 1, name: "alice" })).toBeInTheDocument();
+      expect(screen.getByText("成员")).toBeInTheDocument();
+      expect(screen.getAllByText("状态正常").length).toBeGreaterThanOrEqual(1);
+      const shortcutNav = screen.getByRole("navigation", { name: "快捷入口" });
+      expect(shortcutNav.querySelector('a[href="/dashboard/usage"]')).toBeInTheDocument();
+      expect(shortcutNav.querySelector('a[href="/nodes"]')).toBeInTheDocument();
+
+      // 4 StatCards + UsageMeter + ActivityRings
       expect(screen.getByText("本期用量")).toBeInTheDocument();
       expect(screen.getByText("到期时间")).toBeInTheDocument();
       expect(screen.getByText("下次重置")).toBeInTheDocument();
-      expect(screen.getByText("分享节点")).toBeInTheDocument();
+      expect(screen.getAllByText(/分享节点/).length).toBeGreaterThanOrEqual(2);
       expect(screen.getByText("本期流量配额")).toBeInTheDocument();
 
-      // Download yml & client links
+      const activityRings = document.querySelector("[data-activity-rings]") as HTMLElement;
+      expect(activityRings).toBeInTheDocument();
+      expect(within(activityRings).getByText("本期已用流量")).toBeInTheDocument();
+      expect(within(activityRings).getByText("当月周期进度")).toBeInTheDocument();
+      expect(within(activityRings).getByText("分享节点覆盖")).toBeInTheDocument();
+
+      // ResourceList format downloads + Download yml + client links
+      const resourceList = document.querySelector("[data-resource-list]") as HTMLElement;
+      expect(resourceList).toBeInTheDocument();
+      expect(within(resourceList).getByText("Sing-Box JSON")).toBeInTheDocument();
+      expect(document.querySelector('a[href="/sub/download?fmt=singbox"]')).toBeInTheDocument();
+      expect(document.querySelector('a[href="/sub/download?fmt=surge"]')).toBeInTheDocument();
+
       const downloadLink = document.querySelector('a[href="/sub/download"]');
       expect(downloadLink).toBeInTheDocument();
       expect(downloadLink).toHaveTextContent("下载 yml");
       expect(screen.getByText("Clash Verge Rev")).toBeInTheDocument();
 
-      // Readonly sub-url + copy toast
+      // OnboardingChecklist
+      expect(screen.getByText("快速上手指南")).toBeInTheDocument();
+      expect(screen.getByText("安装客户端")).toBeInTheDocument();
+      expect(screen.getByText("导入订阅链接")).toBeInTheDocument();
+      expect(screen.getByText("验证节点连通性")).toBeInTheDocument();
+
+      // Single LiquidGlass around #sub-url & flat QrImportCard (no nested glass!)
+      const glassPanes = document.querySelectorAll(".liquid-glass-pane");
+      expect(glassPanes.length).toBe(1);
       const subUrlInput = document.getElementById("sub-url") as HTMLInputElement;
       expect(subUrlInput).toBeInTheDocument();
       expect(subUrlInput).toHaveAttribute("readonly");
       expect(subUrlInput.value).toBe("https://sub.example.test/sub/tok123");
+      expect(glassPanes[0].contains(subUrlInput)).toBe(true);
+
+      const qrBox = document.querySelector("[data-qr-box]") as HTMLElement;
+      expect(qrBox).toBeInTheDocument();
+      expect(glassPanes[0].contains(qrBox)).toBe(true);
+      expect(qrBox.querySelectorAll(".liquid-glass-pane").length).toBe(0);
 
       const copyBtn = screen.getByRole("button", { name: "复制" });
       await user.click(copyBtn);
@@ -216,7 +294,7 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
   });
 
   describe("RevealPage", () => {
-    it("renders reveal-url, copy button, QrImportCard, and ClientImportTiles", async () => {
+    it("renders single PageHeader, Stepper, single outer LiquidGlass, reveal-url, reveal-copy, QrImportCard, and ClientImportTiles", async () => {
       const user = userEvent.setup();
       const writeText = mockClipboard();
 
@@ -235,20 +313,34 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
         />
       );
 
+      expect(document.querySelectorAll("[data-page-header]").length).toBe(1);
+      expect(screen.getByText("链接已生成")).toBeInTheDocument();
+      expect(screen.getByText("复制或扫码导入")).toBeInTheDocument();
+      expect(screen.getByText("在客户端刷新节点")).toBeInTheDocument();
+
+      const glassPanes = document.querySelectorAll(".liquid-glass-pane");
+      expect(glassPanes.length).toBe(1);
+
       const revealInput = document.getElementById("reveal-url") as HTMLInputElement;
       expect(revealInput).toBeInTheDocument();
       expect(revealInput).toHaveAttribute("readonly");
       expect(revealInput.value).toBe("https://sub.example.test/sub/new-token-xyz");
+      expect(glassPanes[0].contains(revealInput)).toBe(true);
 
       const copyBtn = document.getElementById("reveal-copy") as HTMLButtonElement;
       expect(copyBtn).toBeInTheDocument();
+      expect(glassPanes[0].contains(copyBtn)).toBe(true);
       await user.click(copyBtn);
       expect(writeText).toHaveBeenCalledWith("https://sub.example.test/sub/new-token-xyz");
       expect(await screen.findByText("订阅链接已复制")).toBeInTheDocument();
 
+      const qrBox = document.querySelector("[data-qr-box]") as HTMLElement;
       const deepLinks = document.querySelector(".deep-links") as HTMLElement;
-      expect(document.querySelector("[data-qr-box]")).toBeInTheDocument();
+      expect(qrBox).toBeInTheDocument();
+      expect(glassPanes[0].contains(qrBox)).toBe(true);
+      expect(qrBox.querySelectorAll(".liquid-glass-pane").length).toBe(0);
       expect(deepLinks).toBeInTheDocument();
+      expect(glassPanes[0].contains(deepLinks)).toBe(true);
       expect(within(deepLinks).getByText("Shadowrocket")).toBeInTheDocument();
     });
   });
@@ -308,13 +400,17 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
 
       render(<App bootstrap={baseUsage} />);
 
-      expect(screen.getByRole("heading", { name: "alice" })).toBeInTheDocument();
+      expect(document.querySelectorAll("[data-page-header]").length).toBe(1);
+      expect(screen.getByRole("heading", { level: 1, name: "alice" })).toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(/tebi/i);
 
-      // Charts + accessible daily table
+      // Charts + HabitStreakGrid + RankList + DataTable + accessible daily table
       expect(document.querySelector("[data-metric-line-chart]")).toBeInTheDocument();
-      expect(document.querySelector("[data-grouped-bar-compare]")).toBeInTheDocument();
+      expect(document.querySelector("[data-spend-trend-chart]")).toBeInTheDocument();
+      expect(document.querySelector("[data-habit-grid]")).toBeInTheDocument();
       expect(document.querySelector("[data-usage-donut]")).toBeInTheDocument();
+      expect(document.querySelector("[data-rank-list]")).toBeInTheDocument();
+      expect(screen.getByText("按节点明细")).toBeInTheDocument();
 
       const srTable = document.querySelector("table.sr-only");
       expect(srTable).toBeInTheDocument();
@@ -326,9 +422,10 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(switcherForm).toBeInTheDocument();
       expect(switcherForm?.querySelector('input[name="u"]')).toBeInTheDocument();
 
-      // Switch timeframe via TimeframePicker
-      const picker = document.querySelector("[data-timeframe-picker]") as HTMLElement;
-      expect(picker).toBeInTheDocument();
+      // Single TimeframePicker switching days via fetch
+      const pickers = document.querySelectorAll("[data-timeframe-picker]");
+      expect(pickers.length).toBe(1);
+      const picker = pickers[0] as HTMLElement;
       const preset30 = picker.querySelector('[data-preset="30天"]') as HTMLButtonElement;
       await user.click(preset30);
 
@@ -393,26 +490,33 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
 
       render(<App bootstrap={nodesData} />);
 
+      // Single PageHeader, StatusIndicator, MetricStrip, SegmentBreakdownBars
+      expect(document.querySelectorAll("[data-page-header]").length).toBe(1);
+      expect(screen.getByText("部分可用")).toBeInTheDocument();
+      expect(document.querySelector("[data-metric-strip]")).toBeInTheDocument();
+      expect(document.querySelector("[data-segment-breakdown]")).toBeInTheDocument();
+
       // Grid initially shows all 4 nodes
       expect(document.getElementById("nodes-grid")).toBeInTheDocument();
       expect(screen.getByText("HK-BGP-01")).toBeInTheDocument();
       expect(screen.getByText("SG-New-04")).toBeInTheDocument();
 
-      // Status tabs filtering
-      await user.click(document.querySelector('[data-status-tab="alive"]') as HTMLElement);
+      // Pill Tabs filtering
+      const statusTablist = screen.getByRole("tablist", { name: "按节点状态筛选" });
+      await user.click(within(statusTablist).getByRole("tab", { name: /可用/ }));
       expect(screen.getByText("HK-BGP-01")).toBeInTheDocument();
       expect(screen.queryByText("JP-Tokyo-02")).not.toBeInTheDocument();
 
-      await user.click(document.querySelector('[data-status-tab="suspect"]') as HTMLElement);
+      await user.click(within(statusTablist).getByRole("tab", { name: /存疑/ }));
       expect(screen.getByText("JP-Tokyo-02")).toBeInTheDocument();
 
-      await user.click(document.querySelector('[data-status-tab="dead"]') as HTMLElement);
+      await user.click(within(statusTablist).getByRole("tab", { name: /死亡/ }));
       expect(screen.getByText("US-LA-03")).toBeInTheDocument();
 
-      await user.click(document.querySelector('[data-status-tab="other"]') as HTMLElement);
+      await user.click(within(statusTablist).getByRole("tab", { name: /未探测/ }));
       expect(screen.getByText("SG-New-04")).toBeInTheDocument();
 
-      await user.click(document.querySelector('[data-status-tab="all"]') as HTMLElement);
+      await user.click(within(statusTablist).getByRole("tab", { name: /全部/ }));
 
       // Search filtering
       const searchInput = document.querySelector("[data-toolbar-search]") as HTMLInputElement;
@@ -430,10 +534,11 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       await user.click(document.querySelector('[data-view-mode="grid"]') as HTMLElement);
       expect(document.getElementById("nodes-grid")).toBeInTheDocument();
 
-      // Clicking a node opens SideDrawer inspector
+      // Clicking a node opens SideDrawer inspector with EventTagGrid
       await user.click(screen.getByText("HK-BGP-01"));
       const drawer = screen.getByRole("dialog", { name: "HK-BGP-01" });
       expect(drawer).toBeInTheDocument();
+      expect(drawer.querySelector("[data-tag-grid]")).toBeInTheDocument();
       expect(within(drawer).getByText("探测策略说明")).toBeInTheDocument();
       await user.click(within(drawer).getByRole("button", { name: "关闭" }));
 
@@ -446,7 +551,7 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
         );
       });
       expect(await screen.findByText("节点状态已刷新")).toBeInTheDocument();
-      expect(document.querySelector('[data-status-tab="alive"]')).toHaveTextContent("可用(2)");
+      expect(within(statusTablist).getByRole("tab", { name: /可用/ })).toHaveTextContent("可用2");
     });
   });
 
@@ -519,7 +624,12 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
         document.querySelector('a[href="https://github.com/example/flclash/releases/download/v0.8.80/FlClash-arm64.apk"]')
       ).toHaveTextContent("GitHub");
 
-      // Android guide & iOS App Store notice
+      // Stepper + McpConnectPanel (no emojis) + Android guide & iOS App Store notice
+      expect(screen.getByText("快速上手流程")).toBeInTheDocument();
+      expect(screen.getByText("下载并安装客户端")).toBeInTheDocument();
+      const mcpPanel = document.querySelector("[data-mcp-panel]") as HTMLElement;
+      expect(mcpPanel).toBeInTheDocument();
+      expect(mcpPanel.textContent).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
       expect(screen.getByText("Android 安装指引")).toBeInTheDocument();
       expect(screen.getByText("iOS 下载提示：需使用非国区 Apple ID")).toBeInTheDocument();
 
@@ -571,17 +681,27 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       ],
     };
 
-    it("renders TOC, endpoint docs, and switches ApiReferenceViewer specs without /pets bug", async () => {
+    it("renders DocsPageLayout, TOC, endpoint docs, and switches ApiReferenceViewer specs without /pets bug", async () => {
       const user = userEvent.setup();
+      const writeText = mockClipboard();
       render(<App bootstrap={docsData} />);
 
+      expect(document.querySelector("[data-docspage]")).toBeInTheDocument();
+      expect(document.querySelector("[data-docspage-toc]")).toBeInTheDocument();
       const toc = screen.getByRole("navigation", { name: "文档目录" });
       expect(within(toc).getByText("订阅端点")).toBeInTheDocument();
       expect(document.querySelector(".endpoint code")).toHaveTextContent(
         "GET /sub/<token>?target=clash"
       );
 
+      // Copy page button works cleanly (no dead buttons)
+      const copyPageBtn = document.querySelector("[data-docspage-copy]") as HTMLButtonElement;
+      expect(copyPageBtn).toBeInTheDocument();
+      await user.click(copyPageBtn);
+      expect(writeText).toHaveBeenCalled();
+
       // Initial ApiReferenceViewer spec
+      expect(document.querySelector("[data-api-viewer]")).toBeInTheDocument();
       expect(document.querySelector("[data-api-endpoint]")).toHaveTextContent(
         "https://sub.example.test/sub/<token>?target=clash"
       );
@@ -671,7 +791,7 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       ],
     };
 
-    it("renders banners, status filter & search, masks reset-password input, opens ConfirmDialog, and opens Create User drawer", async () => {
+    it("renders banners, flush StatusCountTabs & search, clean .table-wrap rows, Manage SideDrawer with password masking + ConfirmDialog, and Create User drawer", async () => {
       const user = userEvent.setup();
       render(<App bootstrap={adminData} />);
 
@@ -679,35 +799,53 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(screen.getAllByText("7 天内到期").length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("流量已达 85%")).toBeInTheDocument();
 
-      // Users table
-      expect(screen.getByText("alice")).toBeInTheDocument();
-      expect(screen.getByText("bob")).toBeInTheDocument();
+      // Flush StatusCountTabs & users table
+      expect(document.querySelector("[data-status-count-tabs]")).toBeInTheDocument();
+      const tableWrap = document.querySelector(".table-wrap") as HTMLElement;
+      expect(tableWrap).toBeInTheDocument();
+      expect(within(tableWrap).getByText("alice")).toBeInTheDocument();
+      expect(within(tableWrap).getByText("bob")).toBeInTheDocument();
 
       // Status filter
       await user.click(document.querySelector('[data-status-tab="disabled"]') as HTMLElement);
-      expect(screen.getByText("bob")).toBeInTheDocument();
-      expect(screen.queryByText("alice")).not.toBeInTheDocument();
+      expect(within(tableWrap).getByText("bob")).toBeInTheDocument();
+      expect(within(tableWrap).queryByText("alice")).not.toBeInTheDocument();
 
       await user.click(document.querySelector('[data-status-tab="all"]') as HTMLElement);
 
       // Search filter
       const searchInput = document.querySelector("[data-toolbar-search]") as HTMLInputElement;
       await user.type(searchInput, "alice");
-      expect(screen.getByText("alice")).toBeInTheDocument();
-      expect(screen.queryByText("bob")).not.toBeInTheDocument();
+      expect(within(tableWrap).getByText("alice")).toBeInTheDocument();
+      expect(within(tableWrap).queryByText("bob")).not.toBeInTheDocument();
 
-      // Row action reset-password masks input[name="value"] as password
-      const actionSelect = screen.getByLabelText("为 alice 选择操作");
+      // Clean table row with 明细 & 管理 buttons
+      const detailLink = within(tableWrap).getByRole("link", { name: "明细" });
+      expect(detailLink).toHaveAttribute("href", "/dashboard/usage?u=alice");
+      const manageBtn = within(tableWrap).getByRole("button", { name: "管理 alice" });
+      expect(manageBtn).toHaveTextContent("管理");
+
+      // Clicking 管理 opens "管理账号 · alice" SideDrawer
+      await user.click(manageBtn);
+      const manageDrawer = screen.getByRole("dialog", { name: "管理账号 · alice" });
+      expect(manageDrawer).toBeInTheDocument();
+
+      // Action select + reset-password masks input[name="value"] as password
+      const actionSelect = within(manageDrawer).getByLabelText("为 alice 选择操作");
       await user.selectOptions(actionSelect, "reset-password");
-      const valueInput = screen.getByLabelText("alice 操作参数") as HTMLInputElement;
+      const valueInput = within(manageDrawer).getByLabelText("alice 操作参数") as HTMLInputElement;
       expect(valueInput).toHaveAttribute("name", "value");
       expect(valueInput.type).toBe("password");
 
-      // Clicking 执行 opens ConfirmDialog
-      await user.click(screen.getByRole("button", { name: "执行" }));
+      // Clicking 执行操作 opens ConfirmDialog
+      await user.click(within(manageDrawer).getByRole("button", { name: "执行操作" }));
       const confirmDialog = screen.getByRole("dialog", { name: "确认执行「重置密码」" });
       expect(confirmDialog).toBeInTheDocument();
       await user.click(within(confirmDialog).getByRole("button", { name: "取消" }));
+
+      // Close Manage drawer before opening Create User drawer
+      await user.click(within(manageDrawer).getByRole("button", { name: "关闭抽屉" }));
+      expect(screen.queryByRole("dialog", { name: "管理账号 · alice" })).not.toBeInTheDocument();
 
       // Clicking + 新建用户 opens Create User SideDrawer
       await user.click(screen.getByRole("button", { name: "+ 新建用户" }));
@@ -727,7 +865,7 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       detail: { quota_gb: 100 },
     };
 
-    it("renders entries table, filters by search, and opens SideDrawer with formatted JSON", async () => {
+    it("renders category Tabs, AuditLogTable with trend bars & zero greyed page-2 rows, filters by category/search, and opens SideDrawer with EventTagGrid & JSON CodeBlock", async () => {
       const user = userEvent.setup();
       render(
         <App
@@ -751,9 +889,27 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
         />
       );
 
-      expect(document.querySelector("[data-eventlog-table]")).toBeInTheDocument();
+      // Category Tabs
+      const catTablist = screen.getByRole("tablist", { name: "审计事件分类" });
+      expect(within(catTablist).getByRole("tab", { name: /全部/ })).toBeInTheDocument();
+      expect(within(catTablist).getByRole("tab", { name: /用户管理/ })).toBeInTheDocument();
+
+      // AuditLogTable + trend bars + clean rows (no greyed page-2 rows)
+      expect(document.querySelector("[data-audit-table]")).toBeInTheDocument();
+      expect(document.querySelectorAll("[data-audit-trend-bar]").length).toBe(7);
+      const initialRows = document.querySelectorAll("[data-audit-row]");
+      expect(initialRows.length).toBe(2);
+      initialRows.forEach((row) => {
+        expect(row.className).not.toMatch(/opacity-/);
+      });
       expect(screen.getByText("user.create")).toBeInTheDocument();
       expect(screen.getByText("token.regen")).toBeInTheDocument();
+
+      // Category tab filtering
+      await user.click(within(catTablist).getByRole("tab", { name: /用户管理/ }));
+      expect(screen.getByText("user.create")).toBeInTheDocument();
+      expect(screen.queryByText("token.regen")).not.toBeInTheDocument();
+      await user.click(within(catTablist).getByRole("tab", { name: /全部/ }));
 
       // Search filtering
       const searchInput = document.querySelector("[data-toolbar-search]") as HTMLInputElement;
@@ -761,11 +917,12 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(screen.getByText("user.create")).toBeInTheDocument();
       expect(screen.queryByText("token.regen")).not.toBeInTheDocument();
 
-      // Clicking row opens SideDrawer with formatted JSON
-      const row = document.querySelector("[data-eventlog-entry]") as HTMLElement;
+      // Clicking row opens SideDrawer with EventTagGrid + formatted JSON CodeBlock
+      const row = document.querySelector("[data-audit-row]") as HTMLElement;
       await user.click(row);
       const drawer = screen.getByRole("dialog", { name: "审计条目详情" });
       expect(drawer).toBeInTheDocument();
+      expect(drawer.querySelector("[data-tag-grid]")).toBeInTheDocument();
       expect(drawer.textContent).toContain('"action": "user.create"');
       expect(drawer.textContent).toContain('"quota_gb": 100');
     });

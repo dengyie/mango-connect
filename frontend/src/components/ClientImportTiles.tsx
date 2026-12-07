@@ -21,7 +21,7 @@ export const ClientImportTiles: React.FC<ClientImportTilesProps> = ({
         <a
           key={link.key || `${link.name}-${link.href}`}
           href={link.href}
-          className="group flex items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--paper-raised)] px-3.5 py-2.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--paper-2)] hover:no-underline"
+          className="group flex items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--ink)] transition-all hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-xs hover:no-underline"
         >
           <span className="truncate">{link.name}</span>
           <UiIcon

@@ -1,12 +1,9 @@
 // Source: awesome-ui v3.19.0 llms.txt #196
 /**
- * ApiReferenceViewer - API reference section: method-badge endpoint header,
- * query parameter definitions with type/meta/description rows, collapsible
- * responses list, and a right code panel with language select, sample
- * request and highlighted JSON response
- * (GitBook API Reference pattern).
+ * ApiReferenceViewer - 接口参考面板：请求方法徽标、端点地址、参数说明、折叠响应示例与右侧调用示例面板。
  */
 import React from "react";
+import { UiIcon } from "./UiIcon";
 
 export interface ApiParam {
   name: string;
@@ -47,64 +44,48 @@ export interface ApiReferenceViewerProps {
 }
 
 const METHOD_STYLES: Record<string, string> = {
-  GET: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300",
-  POST: "bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300",
-  PUT: "bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300",
-  PATCH: "bg-violet-100 text-violet-700 dark:bg-violet-950/70 dark:text-violet-300",
-  DELETE: "bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300",
+  GET: "bg-[var(--ok-wash)] text-[var(--ok)]",
+  POST: "bg-[var(--accent-wash)] text-[var(--accent-ink)]",
+  PUT: "bg-[var(--warn-wash)] text-[var(--warn)]",
+  PATCH: "bg-[var(--accent-wash)] text-[var(--accent-ink)]",
+  DELETE: "bg-[var(--bad-wash)] text-[var(--bad)]",
 };
 
 const TONE_STYLES: Record<string, string> = {
-  success: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300",
-  error: "bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300",
-  info: "bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300",
-  warning: "bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300",
+  success: "bg-[var(--ok-wash)] text-[var(--ok)]",
+  error: "bg-[var(--bad-wash)] text-[var(--bad)]",
+  info: "bg-[var(--accent-wash)] text-[var(--accent-ink)]",
+  warning: "bg-[var(--warn-wash)] text-[var(--warn)]",
 };
 
 export default function ApiReferenceViewer({
-  title = "List all pets",
+  title = "接口参考",
   method = "GET",
-  endpoint = "https://petstore.example.com/v1/pets",
-  paramsTitle = "Query parameters",
-  params = [
-    { name: "limit", type: "integer", meta: "max: 100", required: false, description: "Max items to return (100 default)" },
-    { name: "status", type: "string", meta: "enum", required: false, description: "Filter by pet status: available, pending, sold" },
-  ],
-  responsesTitle = "Responses",
-  responses = [
-    {
-      status: "200",
-      tone: "success",
-      label: "A paged array of pets",
-      schema: "Response object[]",
-      body: '[\n  {\n    "id": 1,\n    "name": "Fluffy",\n    "tag": "dog",\n    "status": "available"\n  }\n]',
-    },
-    {
-      status: "404",
-      tone: "error",
-      label: "Pets not found",
-      schema: "Error object",
-      body: '{\n  "error": "not_found",\n  "message": "No pets matched the query."\n}',
-    },
-  ],
-  languages = [
-    { id: "cli", label: "CLI", sample: "curl -L https://petstore.example.com/v1/pets" },
-    { id: "js", label: "JS", sample: 'fetch("https://petstore.example.com/v1/pets")' },
-  ],
+  endpoint = "/sub",
+  paramsTitle = "请求参数",
+  params = [],
+  responsesTitle = "响应示例",
+  responses = [],
+  languages = [],
   activeLanguageId = "cli",
-  responseTitle = "A paged array of pets",
+  responseTitle = "响应结果",
   className = "",
   onParamClick,
   onLanguageChange,
 }: ApiReferenceViewerProps) {
-  const [openStatuses, setOpenStatuses] = React.useState<string[]>([responses[0]?.status ?? ""]);
-  const [activeLang, setActiveLang] = React.useState(activeLanguageId);
+  const [openStatuses, setOpenStatuses] = React.useState<string[]>(
+    responses[0]?.status ? [responses[0].status] : []
+  );
+  const [activeLang, setActiveLang] = React.useState(activeLanguageId || languages[0]?.id || "");
 
   const toggle = (status: string) =>
-    setOpenStatuses((prev) => (prev.includes(status) ? prev.filter((s) => s !== status) : [...prev, status]));
+    setOpenStatuses((prev) =>
+      prev.includes(status) ? prev.filter((s) => s !== status) : [...prev, status]
+    );
 
   const lang = languages.find((l) => l.id === activeLang) ?? languages[0];
-  const activeResponse = responses.find((r) => r.status === (openStatuses[0] ?? "")) ?? responses[0];
+  const activeResponse =
+    responses.find((r) => r.status === (openStatuses[0] ?? "")) ?? responses[0];
   const methodCls = METHOD_STYLES[method.toUpperCase()] ?? METHOD_STYLES.GET;
   const endpointPath = React.useMemo(() => {
     try {
@@ -119,91 +100,177 @@ export default function ApiReferenceViewer({
   return (
     <div data-api-viewer className={`grid w-full gap-4 lg:grid-cols-2 ${className}`}>
       {/* left: definition */}
-      <div data-api-definition className="rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <h2 data-api-title className="text-lg font-bold text-zinc-900 dark:text-zinc-50">{title}</h2>
-        <div className="mt-3 flex items-center gap-3">
-          <span data-api-method className={`rounded px-2 py-1 font-mono text-xs font-bold ${methodCls}`}>{method.toUpperCase()}</span>
-          <code data-api-endpoint className="truncate font-mono text-sm text-zinc-700 dark:text-zinc-200">{endpoint}</code>
+      <div
+        data-api-definition
+        className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:p-6"
+      >
+        <h2 data-api-title className="text-base font-bold text-[var(--ink)] sm:text-lg">
+          {title}
+        </h2>
+        <div className="mt-3 flex items-center gap-2.5">
+          <span
+            data-api-method
+            className={`font-mono-code rounded-md px-2 py-1 text-xs font-bold ${methodCls}`}
+          >
+            {method.toUpperCase()}
+          </span>
+          <code data-api-endpoint className="font-mono-code truncate text-xs text-[var(--ink)] sm:text-sm">
+            {endpoint}
+          </code>
         </div>
 
-        <p data-api-params-title className="mt-6 border-b border-zinc-100 pb-2 text-sm font-semibold text-zinc-900 dark:border-zinc-800 dark:text-zinc-50">{paramsTitle}</p>
-        <div data-api-params className="mt-4 space-y-4">
-          {params.map((param) => (
-            <button
-              key={param.name}
-              data-api-param={param.name}
-              type="button"
-              onClick={() => onParamClick?.(param)}
-              className="block w-full text-left"
+        {params.length > 0 && (
+          <>
+            <p
+              data-api-params-title
+              className="mt-6 border-b border-[var(--line)] pb-2 text-xs font-semibold uppercase tracking-wider text-[var(--ink-3)]"
             >
-              <p className="font-mono text-sm text-zinc-800 dark:text-zinc-100">
-                {param.name} <span className="text-zinc-500 dark:text-zinc-400">{param.type}{param.meta ? ` · ${param.meta}` : ""}</span>{" "}
-                {!param.required && <span className="text-red-500">optional</span>}
-              </p>
-              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">{param.description}</p>
-            </button>
-          ))}
-        </div>
-
-        <p data-api-responses-title className="mt-6 border-b border-zinc-100 pb-2 text-sm font-semibold text-zinc-900 dark:border-zinc-800 dark:text-zinc-50">{responsesTitle}</p>
-        <div data-api-responses className="mt-4 space-y-2">
-          {responses.map((response) => {
-            const open = openStatuses.includes(response.status);
-            const toneCls = TONE_STYLES[response.tone ?? "success"] ?? TONE_STYLES.success;
-            return (
-              <div key={response.status} data-api-response={response.status} className="rounded-lg border border-zinc-200 dark:border-zinc-800">
+              {paramsTitle}
+            </p>
+            <div data-api-params className="mt-4 space-y-4">
+              {params.map((param) => (
                 <button
-                  data-api-response-toggle
+                  key={param.name}
+                  data-api-param={param.name}
                   type="button"
-                  onClick={() => toggle(response.status)}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left"
+                  onClick={() => onParamClick?.(param)}
+                  className="block w-full rounded-xl p-2 -mx-2 text-left transition-colors hover:bg-[var(--surface-2)]/55"
                 >
-                  <span aria-hidden="true" className="text-xs text-zinc-400">{open ? "▾" : "▸"}</span>
-                  <span className={`rounded px-2 py-0.5 font-mono text-xs font-bold ${toneCls}`}>{response.status}</span>
-                  <span className="text-sm text-zinc-700 dark:text-zinc-200">{response.label}</span>
+                  <p className="font-mono-code text-xs text-[var(--ink)] sm:text-sm">
+                    <span className="font-semibold">{param.name}</span>{" "}
+                    <span className="text-[var(--ink-2)]">
+                      {param.type}
+                      {param.meta ? ` · ${param.meta}` : ""}
+                    </span>{" "}
+                    {param.required ? (
+                      <span className="ml-1 rounded bg-[var(--bad-wash)] px-1.5 py-0.5 font-sans text-[10px] font-semibold text-[var(--bad)]">
+                        必填
+                      </span>
+                    ) : (
+                      <span className="ml-1 rounded bg-[var(--surface-2)] px-1.5 py-0.5 font-sans text-[10px] font-medium text-[var(--ink-3)]">
+                        可选
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">
+                    {param.description}
+                  </p>
                 </button>
-                {open && (
-                  <div data-api-response-schema className="flex items-center justify-between border-t border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
-                    <code className="font-mono text-xs text-zinc-600 dark:text-zinc-300">{response.schema}</code>
-                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Show properties ＋</span>
+              ))}
+            </div>
+          </>
+        )}
+
+        {responses.length > 0 && (
+          <>
+            <p
+              data-api-responses-title
+              className="mt-6 border-b border-[var(--line)] pb-2 text-xs font-semibold uppercase tracking-wider text-[var(--ink-3)]"
+            >
+              {responsesTitle}
+            </p>
+            <div data-api-responses className="mt-4 space-y-2">
+              {responses.map((response) => {
+                const open = openStatuses.includes(response.status);
+                const toneCls = TONE_STYLES[response.tone ?? "success"] ?? TONE_STYLES.success;
+                return (
+                  <div
+                    key={response.status}
+                    data-api-response={response.status}
+                    className="rounded-xl border border-[var(--line)] bg-[var(--paper)]/50"
+                  >
+                    <button
+                      data-api-response-toggle
+                      type="button"
+                      onClick={() => toggle(response.status)}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left"
+                    >
+                      <UiIcon
+                        name={open ? "chevron-down" : "chevron-right"}
+                        size={13}
+                        className="shrink-0 text-[var(--ink-3)]"
+                      />
+                      <span className={`font-mono-code rounded px-2 py-0.5 text-xs font-bold ${toneCls}`}>
+                        {response.status}
+                      </span>
+                      <span className="text-xs font-medium text-[var(--ink)]">{response.label}</span>
+                    </button>
+                    {open && (
+                      <div
+                        data-api-response-schema
+                        className="border-t border-[var(--line)] px-3.5 py-2"
+                      >
+                        <code className="font-mono-code text-[11px] text-[var(--ink-2)]">
+                          {response.schema}
+                        </code>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
 
       {/* right: code panel */}
-      <div data-api-code-panel className="flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
-          <div className="flex items-center gap-2">
-            <span className={`rounded px-2 py-1 font-mono text-xs font-bold ${methodCls}`}>{method.toUpperCase()}</span>
-            <code data-api-code-path className="font-mono text-sm text-zinc-700 dark:text-zinc-200">{endpointPath}</code>
+      <div
+        data-api-code-panel
+        className="flex flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]"
+      >
+        <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)]/50 px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className={`font-mono-code rounded px-2 py-0.5 text-xs font-bold ${methodCls}`}>
+              {method.toUpperCase()}
+            </span>
+            <code data-api-code-path className="font-mono-code truncate text-xs text-[var(--ink)]">
+              {endpointPath}
+            </code>
           </div>
-          <select
-            data-api-language-select
-            value={activeLang}
-            onChange={(e) => {
-              setActiveLang(e.target.value);
-              const next = languages.find((l) => l.id === e.target.value);
-              if (next) onLanguageChange?.(next);
-            }}
-            className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700 outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+          {languages.length > 0 && (
+            <select
+              data-api-language-select
+              value={activeLang}
+              onChange={(e) => {
+                setActiveLang(e.target.value);
+                const next = languages.find((l) => l.id === e.target.value);
+                if (next) onLanguageChange?.(next);
+              }}
+              className="rounded-lg border border-[var(--line-2)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--ink)] outline-none"
+            >
+              {languages.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        {lang?.sample && (
+          <pre
+            data-api-sample
+            className="font-mono-code overflow-x-auto border-b border-[var(--line)] bg-[var(--sunken)] px-4 py-3 text-xs leading-relaxed text-[var(--ink)]"
           >
-            {languages.map((l) => (
-              <option key={l.id} value={l.id}>{l.label}</option>
-            ))}
-          </select>
+            {lang.sample}
+          </pre>
+        )}
+        <div className="flex items-center gap-2.5 border-b border-[var(--line)] px-4 py-2.5">
+          <span className={`font-mono-code rounded px-2 py-0.5 text-xs font-bold ${activeToneCls}`}>
+            {activeResponse?.status ?? "200"}
+          </span>
+          <span className="text-xs font-medium text-[var(--ink-2)]">
+            {activeResponse?.label ?? responseTitle}
+          </span>
         </div>
-        <pre data-api-sample className="overflow-x-auto border-b border-zinc-100 bg-zinc-50 px-4 py-3 font-mono text-xs text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-200">{lang?.sample}</pre>
-        <button data-api-test type="button" className="border-b border-zinc-100 px-4 py-2 text-right text-xs font-semibold text-zinc-400 transition-colors hover:text-zinc-600 dark:border-zinc-800 dark:hover:text-zinc-200">Test it ▸</button>
-        <div className="flex items-center gap-3 px-4 py-2.5">
-          <span className={`rounded px-2 py-0.5 font-mono text-xs font-bold ${activeToneCls}`}>{activeResponse?.status ?? "200"}</span>
-          <span className="text-sm text-zinc-700 dark:text-zinc-200">{activeResponse?.label ?? responseTitle}</span>
-        </div>
-        <pre data-api-json className="flex-1 overflow-auto px-4 pb-4 font-mono text-xs leading-5 text-sky-700 dark:text-sky-300">{activeResponse?.body}</pre>
+        <pre
+          data-api-json
+          className="font-mono-code flex-1 overflow-auto bg-[var(--surface)] px-4 py-3 text-xs leading-relaxed text-[var(--ink)]"
+        >
+          {activeResponse?.body}
+        </pre>
       </div>
     </div>
   );
 }
+
+export { ApiReferenceViewer };

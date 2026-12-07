@@ -106,18 +106,18 @@ export const DataTable: React.FC<DataTableProps> = ({
 
   return (
     <div className={`relative ${className}`}>
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+      <div className="overflow-x-auto rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
         <table className="w-full text-xs">
-          <thead className="bg-zinc-50 dark:bg-zinc-900/60">
+          <thead className="border-b border-[var(--line)] bg-[var(--surface-2)]/60">
             <tr>
               {selectable && (
-                <th className="w-10 px-3 py-2">
+                <th className="w-10 px-3 py-2.5">
                   <input
                     type="checkbox"
                     checked={allSelected}
                     onChange={toggleAll}
-                    aria-label="Select all rows"
-                    className="h-3.5 w-3.5 rounded border-zinc-300 dark:border-zinc-600 accent-indigo-600"
+                    aria-label="全选"
+                    className="h-3.5 w-3.5 rounded border-[var(--line-2)] accent-[var(--accent)]"
                   />
                 </th>
               )}
@@ -125,15 +125,15 @@ export const DataTable: React.FC<DataTableProps> = ({
                 <th
                   key={column.key}
                   style={column.width ? { width: column.width } : undefined}
-                  className={`px-3 py-2 font-medium text-zinc-500 dark:text-zinc-400 ${alignClass(column.align)}`}
+                  className={`px-3 py-2.5 font-medium text-[var(--ink-3)] ${alignClass(column.align)}`}
                 >
                   <button
                     type="button"
                     onClick={() => toggleSort(column.key)}
-                    className="inline-flex items-center gap-1 hover:text-zinc-800 dark:hover:text-zinc-200 transition-colors"
+                    className="inline-flex items-center gap-1 transition-colors hover:text-[var(--ink)]"
                   >
                     {column.label}
-                    <span className="text-zinc-300 dark:text-zinc-600">
+                    <span className="text-[var(--ink-3)]">
                       <UiIcon
                         name={sortKey === column.key ? (sortDir === "asc" ? "arrow-up" : "arrow-down") : "chevron-down"}
                         size={11}
@@ -142,15 +142,15 @@ export const DataTable: React.FC<DataTableProps> = ({
                   </button>
                 </th>
               ))}
-              {actions.length > 0 && <th className="w-20 px-3 py-2" />}
+              {actions.length > 0 && <th className="w-20 px-3 py-2.5" />}
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+          <tbody className="divide-y divide-[var(--line)]">
             {sortedRows.length === 0 && (
               <tr>
                 <td
                   colSpan={columns.length + (selectable ? 1 : 0) + (actions.length ? 1 : 0)}
-                  className="px-3 py-10 text-center text-zinc-400 dark:text-zinc-500"
+                  className="px-3 py-10 text-center text-[var(--ink-3)]"
                 >
                   {emptyText}
                 </td>
@@ -161,16 +161,16 @@ export const DataTable: React.FC<DataTableProps> = ({
               return (
               <tr
                 key={index}
-                className="group hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors"
+                className="group transition-colors hover:bg-[var(--surface-2)]/45"
               >
                 {selectable && (
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-2.5">
                     <input
                       type="checkbox"
                       checked={selected.has(index)}
                       onChange={() => toggleRow(index)}
-                      aria-label={`Select row ${index + 1}`}
-                      className="h-3.5 w-3.5 rounded border-zinc-300 dark:border-zinc-600 accent-indigo-600"
+                      aria-label={`选择第 ${index + 1} 行`}
+                      className="h-3.5 w-3.5 rounded border-[var(--line-2)] accent-[var(--accent)]"
                     />
                   </td>
                 )}
@@ -184,8 +184,8 @@ export const DataTable: React.FC<DataTableProps> = ({
                   return (
                     <td
                       key={column.key}
-                      className={`px-3 py-2 text-zinc-700 dark:text-zinc-200 ${alignClass(column.align)} ${
-                        column.align === "right" ? "tabular-nums" : ""
+                      className={`px-3 py-2.5 text-[var(--ink)] ${alignClass(column.align)} ${
+                        column.align === "right" ? "tabular" : ""
                       }`}
                     >
                       {editingThis ? (
@@ -193,7 +193,7 @@ export const DataTable: React.FC<DataTableProps> = ({
                           type="text"
                           data-cell-input={column.key}
                           value={editing.draft}
-                          aria-label={`Edit ${column.label}`}
+                          aria-label={`编辑 ${column.label}`}
                           onChange={(event) =>
                             setEditing({ rowIndex: originalIndex, key: column.key, draft: event.target.value })
                           }
@@ -203,15 +203,15 @@ export const DataTable: React.FC<DataTableProps> = ({
                           }}
                           onBlur={commitEdit}
                           autoFocus
-                          className="w-full min-w-24 rounded border border-violet-400 bg-white px-1.5 py-0.5 text-xs text-zinc-800 outline-none ring-2 ring-violet-200 dark:border-violet-600 dark:bg-zinc-900 dark:text-zinc-100 dark:ring-violet-900"
+                          className="w-full min-w-24 rounded-md border border-[var(--accent)] bg-[var(--paper)] px-2 py-0.5 text-xs text-[var(--ink)] outline-none ring-2 ring-[var(--accent)]/25"
                         />
                       ) : isEditable(column.key) ? (
                         <button
                           type="button"
                           data-cell-editable={column.key}
-                          title="Click to edit"
+                          title="点击编辑"
                           onClick={() => startEdit(originalIndex, column.key, display)}
-                          className="-mx-1 rounded px-1 py-0.5 text-left underline decoration-dotted decoration-zinc-300 underline-offset-4 hover:bg-zinc-100 dark:decoration-zinc-600 dark:hover:bg-zinc-800"
+                          className="-mx-1 rounded px-1 py-0.5 text-left underline decoration-dotted decoration-[var(--line-2)] underline-offset-4 hover:bg-[var(--surface-2)]"
                         >
                           {display}
                         </button>
@@ -222,8 +222,8 @@ export const DataTable: React.FC<DataTableProps> = ({
                   );
                 })}
                 {actions.length > 0 && (
-                  <td className="px-3 py-2">
-                    <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <td className="px-3 py-2.5">
+                    <div className="flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                       {actions.map((action) => (
                         <button
                           key={action.label}
@@ -231,7 +231,7 @@ export const DataTable: React.FC<DataTableProps> = ({
                           onClick={() => action.onClick(row)}
                           aria-label={action.label}
                           title={action.label}
-                          className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 transition-colors"
+                          className="rounded p-1 text-[var(--ink-3)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
                         >
                           <UiIcon name={action.icon || "more-horizontal"} size={14} />
                         </button>
@@ -247,8 +247,8 @@ export const DataTable: React.FC<DataTableProps> = ({
       </div>
 
       {selectable && selected.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-4 py-2 shadow-lg">
-          <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">{selected.size} selected</span>
+        <div className="fixed bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--line-2)] bg-[var(--surface)] px-4 py-2 shadow-[var(--shadow-lift)]">
+          <span className="tabular text-xs font-medium text-[var(--ink)]">已选 {selected.size} 项</span>
           <div className="flex items-center gap-1">
             {actions.map((action) => (
               <button
@@ -258,7 +258,7 @@ export const DataTable: React.FC<DataTableProps> = ({
                   selected.forEach((index) => action.onClick(sortedRows[index]));
                   setSelected(new Set());
                 }}
-                className="rounded-full px-2.5 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-700 transition-colors"
+                className="rounded-full px-2.5 py-1 text-xs text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
               >
                 {action.label}
               </button>
@@ -267,8 +267,8 @@ export const DataTable: React.FC<DataTableProps> = ({
           <button
             type="button"
             onClick={() => setSelected(new Set())}
-            aria-label="Clear selection"
-            className="rounded-full p-1 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700"
+            aria-label="清除选择"
+            className="rounded-full p-1 text-[var(--ink-3)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
           >
             <UiIcon name="x" size={13} />
           </button>

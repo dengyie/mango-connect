@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
 import { AppShell } from "../layout/AppShell";
 import { ClientImportTiles } from "../components/ClientImportTiles";
 import { QrImportCard } from "../components/QrImportCard";
 import { AlertBanner } from "../components/awesome-ui/AlertBanner";
 import { LiquidGlass } from "../components/awesome-ui/LiquidGlass";
 import { PageHeader } from "../components/awesome-ui/PageHeader";
+import { Stepper, type StepperStep } from "../components/awesome-ui/Stepper";
 import { Tag } from "../components/awesome-ui/Tag";
 import { UiIcon } from "../components/awesome-ui/UiIcon";
 import { copyText } from "../lib/clipboard";
@@ -19,11 +20,34 @@ export interface RevealPageProps {
 
 const RevealInner: React.FC<RevealPageProps> = ({ data }) => {
   const { pushToast } = useToast();
+  const [copied, setCopied] = useState(false);
   const backHref = data.back || "/dashboard";
+
+  const steps: StepperStep[] = [
+    {
+      id: "generated",
+      label: "链接已生成",
+      description: "旧订阅链接已立即失效",
+      status: "complete",
+    },
+    {
+      id: "import",
+      label: "复制或扫码导入",
+      description: "将新链接写入代理客户端",
+      status: copied ? "complete" : "current",
+    },
+    {
+      id: "refresh",
+      label: "在客户端刷新节点",
+      description: "更新节点列表与规则策略",
+      status: copied ? "current" : "upcoming",
+    },
+  ];
 
   const handleCopy = async () => {
     const ok = await copyText(data.url);
     if (ok) {
+      setCopied(true);
       pushToast("订阅链接已复制", "success");
     } else {
       pushToast("复制失败，请手动选中并复制", "error");
@@ -32,23 +56,9 @@ const RevealInner: React.FC<RevealPageProps> = ({ data }) => {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-4 border-b border-[var(--line)] pb-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)]">订阅链接已生成</h1>
-            {data.titleNote ? <Tag label={data.titleNote} tone="indigo" /> : null}
-          </div>
-          <a
-            href={backHref}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line-2)] bg-[var(--paper-raised)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--paper-2)] hover:no-underline"
-          >
-            <UiIcon name="arrow-left" size={14} />
-            <span>返回</span>
-          </a>
-        </div>
-
+      <div className="border-b border-[var(--line)] pb-5">
         <PageHeader
-          title="新链接已就绪"
+          title="订阅链接已生成"
           description="请及时复制保存或扫码导入；旧链接已失效，之后也可随时在用户中心查看。"
           actions={[{ label: "返回用户中心", icon: "arrow-left", variant: "secondary" }]}
           onAction={() => window.location.assign(backHref)}
@@ -61,11 +71,15 @@ const RevealInner: React.FC<RevealPageProps> = ({ data }) => {
         description="新订阅链接已生成，旧链接已失效。请复制保存；之后也可登录用户中心随时查看。"
       />
 
+      <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-5 shadow-[var(--shadow)] sm:px-6">
+        <Stepper steps={steps} className="mx-auto max-w-2xl" />
+      </div>
+
       <LiquidGlass
         variant="card"
         intensity="light"
         interactive={false}
-        className="!border-[var(--line)] !bg-[var(--paper-raised)]/85 !p-5 sm:!p-6"
+        className="!border-[var(--line)] !bg-[var(--surface)]/90 !p-6"
       >
         <div className="select-text space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">
@@ -73,7 +87,7 @@ const RevealInner: React.FC<RevealPageProps> = ({ data }) => {
               <UiIcon name="key" size={16} className="text-[var(--accent)]" />
               <h2 className="text-base font-semibold text-[var(--ink)]">完整订阅链接</h2>
             </div>
-            {data.titleNote ? <Tag label={data.titleNote} tone="indigo" size="sm" /> : null}
+            {data.titleNote ? <Tag label={data.titleNote} tone="accent" size="sm" /> : null}
           </div>
 
           <div className="space-y-4">

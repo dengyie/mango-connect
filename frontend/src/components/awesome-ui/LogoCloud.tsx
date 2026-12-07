@@ -34,15 +34,15 @@ export const LogoCloud: React.FC<LogoCloudProps> = ({
   const list = Array.isArray(logos) ? logos : [];
 
   return (
-    <div data-logocloud className={`w-full rounded-xl border border-zinc-200 bg-zinc-50/60 p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 ${className}`}>
-      {kicker ? <p data-logocloud-kicker className="mb-4 text-center text-xs font-medium uppercase tracking-widest text-zinc-400 dark:text-zinc-500">{kicker}</p> : null}
+    <div data-logocloud className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface-2)]/55 p-6 shadow-[var(--shadow)] ${className}`}>
+      {kicker ? <p data-logocloud-kicker className="mb-4 text-center text-xs font-semibold uppercase tracking-widest text-[var(--ink-3)]">{kicker}</p> : null}
       <div data-logocloud-grid className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {list.map((logo) => (
-          <div key={logo.name} data-logocloud-item={logo.name} className="group flex h-14 items-center justify-center rounded-lg border border-zinc-100 bg-white px-4 transition-colors dark:border-zinc-800 dark:bg-zinc-900">
+          <div key={logo.name} data-logocloud-item={logo.name} className="group flex h-13 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 transition-colors hover:border-[var(--accent)]/50">
             {logo.src ? (
               <img src={logo.src} alt={logo.name || "logo"} loading="lazy" className="max-h-7 w-auto object-contain" />
             ) : (
-              <span data-logocloud-name={logo.name} className="text-sm font-semibold tracking-tight text-zinc-400 transition-colors group-hover:text-zinc-600 dark:text-zinc-600 dark:group-hover:text-zinc-300">{logo.name}</span>
+              <span data-logocloud-name={logo.name} className="text-xs font-semibold tracking-tight text-[var(--ink-2)] transition-colors group-hover:text-[var(--ink)] sm:text-sm">{logo.name}</span>
             )}
           </div>
         ))}

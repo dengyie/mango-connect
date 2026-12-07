@@ -4,11 +4,12 @@ import { AlertBanner, type AlertBannerTone } from "../components/awesome-ui/Aler
 import { Breadcrumb } from "../components/awesome-ui/Breadcrumb";
 import { DataTable, type DataTableColumn, type DataTableRow } from "../components/awesome-ui/DataTable";
 import { EmptyState } from "../components/awesome-ui/EmptyState";
-import { GroupedBarCompare, type GroupedBarRow } from "../components/awesome-ui/GroupedBarCompare";
+import { HabitStreakGrid, type HabitCell } from "../components/awesome-ui/HabitStreakGrid";
 import MetricLineChart, { type MetricSeries } from "../components/awesome-ui/MetricLineChart";
 import { MetricStrip, type MetricStripItem } from "../components/awesome-ui/MetricStrip";
 import { PageHeader } from "../components/awesome-ui/PageHeader";
 import { RankList, type RankListItem } from "../components/awesome-ui/RankList";
+import SpendTrendChart, { type SpendPoint } from "../components/awesome-ui/SpendTrendChart";
 import { TimeframePicker } from "../components/awesome-ui/TimeframePicker";
 import { UiIcon } from "../components/awesome-ui/UiIcon";
 import UsageCreditsDonut, { type CreditSlice } from "../components/awesome-ui/UsageCreditsDonut";
@@ -30,6 +31,8 @@ const ERR_CODE_TEXT: Record<string, string> = {
   expired: "账号已到期，无法下载配置",
   quota_exceeded: "本期流量已用完，无法下载配置",
 };
+
+const DONUT_COLORS = ["#c2410c", "#15803d", "#d97706", "#be123c", "#9a3412", "#78716c"];
 
 function resolveStatusBanner(reason: string): { tone: AlertBannerTone; title: string } {
   switch (reason) {
@@ -64,7 +67,105 @@ function parsePresetDays(label: string): number | null {
   return DAY_PRESETS.includes(num as (typeof DAY_PRESETS)[number]) ? num : null;
 }
 
-const DONUT_COLORS = ["#c2410c", "#1f7a3d", "#0284c7", "#d97706", "#7c3aed", "#64748b"];
+function formatIsoDateLocal(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getWeekStartKey(dateStr: string): string {
+  const parsed = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  const diffToMonday = (parsed.getDay() + 6) % 7;
+  parsed.setDate(parsed.getDate() - diffToMonday);
+  return formatIsoDateLocal(parsed);
+}
+
+function buildTrafficHeatmap(daily: DailyPoint[]): {
+  cells: HabitCell[];
+  streak: number;
+  best: number;
+} {
+  if (!daily.length) return { cells: [], streak: 0, best: 0 };
+
+  const ordered = [...daily].sort((a, b) => a.date.localeCompare(b.date));
+  const totalsByDate = new Map<string, number>();
+  let maxBytes = 0;
+
+  for (const pt of ordered) {
+    const total = (Number(pt.up) || 0) + (Number(pt.down) || 0);
+    totalsByDate.set(pt.date, (totalsByDate.get(pt.date) || 0) + total);
+    if (total > maxBytes) maxBytes = total;
+  }
+
+  let streak = 0;
+  let best = 0;
+  let running = 0;
+  for (const pt of ordered) {
+    const total = totalsByDate.get(pt.date) || 0;
+    if (total > 0) {
+      running += 1;
+      if (running > best) best = running;
+    } else {
+      running = 0;
+    }
+  }
+  for (let i = ordered.length - 1; i >= 0; i -= 1) {
+    if ((totalsByDate.get(ordered[i].date) || 0) > 0) {
+      streak += 1;
+    } else {
+      break;
+    }
+  }
+
+  const levelFor = (bytes: number): number => {
+    if (bytes <= 0 || maxBytes <= 0) return 0;
+    return Math.min(4, Math.max(1, Math.ceil((bytes / maxBytes) * 4)));
+  };
+
+  const firstDate = new Date(`${ordered[0].date}T00:00:00`);
+  const lastDate = new Date(`${ordered[ordered.length - 1].date}T00:00:00`);
+  const validRange =
+    !Number.isNaN(firstDate.getTime()) &&
+    !Number.isNaN(lastDate.getTime()) &&
+    (lastDate.getTime() - firstDate.getTime()) / 86400000 <= 120;
+
+  if (!validRange) {
+    return {
+      cells: ordered.map((pt) => {
+        const bytes = totalsByDate.get(pt.date) || 0;
+        return {
+          date: pt.date,
+          level: levelFor(bytes),
+          note: bytes > 0 ? fmtBytes(bytes) : "0 B",
+        };
+      }),
+      streak,
+      best,
+    };
+  }
+
+  const mondayOffset = (firstDate.getDay() + 6) % 7;
+  const startCursor = new Date(firstDate);
+  startCursor.setDate(startCursor.getDate() - mondayOffset);
+
+  const cells: HabitCell[] = [];
+  const cursor = new Date(startCursor);
+  while (cursor <= lastDate) {
+    const iso = formatIsoDateLocal(cursor);
+    const hasEntry = totalsByDate.has(iso);
+    const bytes = totalsByDate.get(iso) || 0;
+    cells.push({
+      date: iso,
+      level: levelFor(bytes),
+      note: hasEntry ? fmtBytes(bytes) : "暂无记录",
+    });
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  return { cells, streak, best };
+}
 
 const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
   const { pushToast } = useToast();
@@ -171,7 +272,7 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
       daily.reduce((peak, pt) => {
         const up = Number(pt.up) || 0;
         const down = Number(pt.down) || 0;
-        return Math.max(peak, up, down);
+        return Math.max(peak, up + down);
       }, 0),
     [daily]
   );
@@ -191,24 +292,35 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
       },
       {
         name: "上行",
-        color: "#0284c7",
+        color: "#15803d",
         values: daily.map((pt) => roundScaled(Number(pt.up) || 0, dailyScale.divisor)),
       },
     ],
     [daily, dailyScale.divisor]
   );
 
-  const barSlice = useMemo(() => (daily.length > 14 ? daily.slice(-14) : daily), [daily]);
-  const barRows: GroupedBarRow[] = useMemo(
-    () =>
-      barSlice.map((pt) => ({
-        name: pt.date.length > 5 ? pt.date.slice(5) : pt.date,
-        estimated: roundScaled(Number(pt.up) || 0, dailyScale.divisor),
-        actual: roundScaled(Number(pt.down) || 0, dailyScale.divisor),
-        unit: ` ${dailyScale.unit}`,
-      })),
-    [barSlice, dailyScale]
-  );
+  const spendPoints = useMemo(() => {
+    const dailySlice = daily.length > 30 ? daily.slice(-30) : daily;
+    const dailyPts: SpendPoint[] = dailySlice.map((pt) => ({
+      label: pt.date,
+      value: roundScaled((Number(pt.up) || 0) + (Number(pt.down) || 0), dailyScale.divisor),
+    }));
+
+    const weeklyMap = new Map<string, number>();
+    for (const pt of daily) {
+      const wk = getWeekStartKey(pt.date);
+      const sumBytes = (Number(pt.up) || 0) + (Number(pt.down) || 0);
+      weeklyMap.set(wk, (weeklyMap.get(wk) || 0) + sumBytes);
+    }
+    const weeklyPts: SpendPoint[] = Array.from(weeklyMap.entries()).map(([wk, bytes]) => ({
+      label: wk.length > 5 ? `${wk.slice(5)}周` : wk,
+      value: roundScaled(bytes, dailyScale.divisor),
+    }));
+
+    return { 按日: dailyPts, 按周: weeklyPts };
+  }, [daily, dailyScale.divisor]);
+
+  const heatmap = useMemo(() => buildTrafficHeatmap(daily), [daily]);
 
   const sortedByNode = useMemo(() => {
     const list = [...byNode].map((r) => ({
@@ -312,64 +424,52 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
       />
 
       <section className="space-y-4 border-b border-[var(--line)] pb-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3.5">
+        <PageHeader
+          title="流量明细"
+          description={`统计近 ${days} 天经过计量节点的上行与下行流量分布`}
+          actions={[{ label: "返回用户中心", icon: "arrow-left", variant: "secondary" }]}
+          onAction={() => window.location.assign("/dashboard")}
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 shadow-[var(--shadow)]">
+          <div className="flex min-w-0 items-center gap-3">
             <div
               aria-hidden="true"
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[var(--line-2)] bg-[var(--accent-wash)] text-lg font-bold text-[var(--accent-ink)] shadow-xs"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--line-2)] bg-[var(--accent-wash)] text-base font-bold text-[var(--accent-ink)]"
             >
               {initial}
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-medium text-[var(--ink-3)]">流量明细</p>
-              <h1 className="truncate text-2xl font-bold tracking-tight text-[var(--ink)]">
+              <p className="text-[11px] font-medium text-[var(--ink-3)]">统计成员</p>
+              <h1 className="font-serif-display truncate text-lg font-bold tracking-tight text-[var(--ink)] sm:text-xl">
                 {data.targetName}
               </h1>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {data.isAdmin ? (
-              <form
-                method="get"
-                action="/dashboard/usage"
-                className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--paper-raised)] px-3 py-1.5"
+          {data.isAdmin ? (
+            <form method="get" action="/dashboard/usage" className="flex flex-wrap items-center gap-2">
+              <label htmlFor="u" className="text-xs font-medium text-[var(--ink-2)]">
+                查看用户
+              </label>
+              <input
+                id="u"
+                type="text"
+                name="u"
+                defaultValue={data.targetName}
+                spellCheck={false}
+                className="w-32 rounded-lg border border-[var(--line-2)] bg-[var(--paper)] px-2.5 py-1 text-xs text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] sm:w-40"
+              />
+              <input type="hidden" name="days" value={days} />
+              <button
+                type="submit"
+                className="rounded-lg bg-[var(--ink)] px-3 py-1 text-xs font-semibold text-[var(--paper)] transition-opacity hover:opacity-90"
               >
-                <label htmlFor="u" className="text-xs font-medium text-[var(--ink-2)]">
-                  查看用户
-                </label>
-                <input
-                  id="u"
-                  type="text"
-                  name="u"
-                  defaultValue={data.targetName}
-                  spellCheck={false}
-                  className="w-32 rounded-lg border border-[var(--line-2)] bg-[var(--paper)] px-2.5 py-1 text-xs text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] sm:w-40"
-                />
-                <input type="hidden" name="days" value={days} />
-                <button
-                  type="submit"
-                  className="rounded-lg bg-[var(--ink)] px-3 py-1 text-xs font-semibold text-[var(--paper)] transition-opacity hover:opacity-90"
-                >
-                  切换
-                </button>
-              </form>
-            ) : null}
-
-            <a
-              href="/dashboard"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line-2)] bg-[var(--paper-raised)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--paper-2)] hover:no-underline"
-            >
-              <UiIcon name="arrow-left" size={14} />
-              <span>返回用户中心</span>
-            </a>
-          </div>
+                切换
+              </button>
+            </form>
+          ) : null}
         </div>
-
-        <PageHeader
-          title="每日与节点流量明细"
-          description={`统计近 ${days} 天经过计量节点的上行与下行流量分布`}
-        />
       </section>
 
       {(statusBanner || data.msg || errDisplay) && (
@@ -394,33 +494,15 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
           }}
           onStep={(dir) => handleStepDays(dir)}
         />
-
-        <nav aria-label="时间范围直达链接" className="flex flex-wrap items-center gap-1.5">
-          {DAY_PRESETS.map((d) => (
-            <a
-              key={d}
-              href={buildPageHref(d)}
-              aria-current={d === days ? "true" : undefined}
-              onClick={(e) => {
-                e.preventDefault();
-                void handleSelectDays(d);
-              }}
-              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors hover:no-underline ${
-                d === days
-                  ? "border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--accent-ink)]"
-                  : "border-[var(--line)] bg-[var(--paper-raised)] text-[var(--ink-2)] hover:text-[var(--ink)]"
-              }`}
-            >
-              {d} 天
-            </a>
-          ))}
-        </nav>
+        {loadingDays ? (
+          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-3)]">
+            <UiIcon name="loader" size={13} className="animate-spin" />
+            <span>正在加载明细…</span>
+          </span>
+        ) : null}
       </div>
 
-      <MetricStrip
-        metrics={metricItems}
-        className="!border-[var(--line)] !bg-[var(--paper-raised)]"
-      />
+      <MetricStrip metrics={metricItems} />
 
       {hasQuota ? (
         <UsageMeter
@@ -429,10 +511,9 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
           limit={roundScaled(quotaBytes, meterScale.divisor)}
           unit={meterScale.unit}
           showLegend
-          className="!border-[var(--line)] !bg-[var(--paper-raised)]"
         />
       ) : (
-        <div className="flex items-center gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper-raised)] px-4 py-3 text-xs text-[var(--ink-2)]">
+        <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--ink-2)] shadow-[var(--shadow)]">
           <UiIcon name="activity" size={15} className="text-[var(--ok)]" />
           <span>不限量配额 · 本期累计已用 {fmtBytes(usedBytes)}</span>
         </div>
@@ -440,7 +521,7 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
 
       <section aria-label="流量趋势图表" className="space-y-6">
         {!hasDailyTraffic ? (
-          <div className="rounded-xl border border-[var(--line)] bg-[var(--paper-raised)]">
+          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
             <EmptyState
               icon="activity"
               title="暂无每日流量记录"
@@ -448,40 +529,39 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
             />
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <MetricLineChart
-              key={`line-${days}-${dailyScale.unit}`}
-              headline={`近 ${days} 天每日趋势`}
-              value={fmtBytes(totalPeriod)}
-              ranges={DAY_PRESETS.map((d) => `${d}天`)}
-              defaultRange={`${days}天`}
-              labels={lineLabels}
-              series={lineSeries}
-              unit={` ${dailyScale.unit}`}
-              onRangeChange={(range) => {
-                const parsed = parsePresetDays(range);
-                if (parsed) void handleSelectDays(parsed);
-              }}
-              className="!border-[var(--line)] !bg-[var(--paper-raised)]"
-            />
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <MetricLineChart
+                key={`line-${days}-${dailyScale.unit}`}
+                headline={`近 ${days} 天每日下行与上行`}
+                value={fmtBytes(totalPeriod)}
+                ranges={[]}
+                labels={lineLabels}
+                series={lineSeries}
+                unit={` ${dailyScale.unit}`}
+              />
 
-            <GroupedBarCompare
-              title={
-                daily.length > 14
-                  ? `每日上行与下行对比（最近 14 天 · ${dailyScale.unit}）`
-                  : `每日上行与下行对比（${dailyScale.unit}）`
-              }
-              rows={barRows}
-              legendEstimated="上行"
-              legendActual="下行"
-              unit={` ${dailyScale.unit}`}
-              className="!border-[var(--line)] !bg-[var(--paper-raised)]"
+              <SpendTrendChart
+                key={`spend-${days}-${dailyScale.unit}`}
+                headline={`流量消耗趋势（${dailyScale.unit}）`}
+                unitSuffix={` ${dailyScale.unit}`}
+                granularities={["按日", "按周"]}
+                defaultGranularity="按日"
+                points={spendPoints}
+              />
+            </div>
+
+            <HabitStreakGrid
+              cells={heatmap.cells}
+              label={`近 ${days} 天活跃热度`}
+              streak={heatmap.streak}
+              best={heatmap.best}
             />
           </div>
         )}
 
         {!hasNodeTraffic ? (
-          <div className="rounded-xl border border-[var(--line)] bg-[var(--paper-raised)]">
+          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
             <EmptyState
               icon="globe"
               title="暂无节点流量记录"
@@ -497,7 +577,6 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
                 total={roundScaled(nodeTotalMax, nodeScale.divisor)}
                 slices={donutSlices}
                 ranges={[]}
-                className="!border-[var(--line)] !bg-[var(--paper-raised)]"
               />
 
               <RankList
@@ -507,11 +586,10 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
                 showRatio
                 maxItems={8}
                 emptyText="暂无节点流量记录"
-                className="!border-[var(--line)] !bg-[var(--paper-raised)]"
               />
             </div>
 
-            <div className="space-y-3 rounded-2xl border border-[var(--line)] bg-[var(--paper-raised)] p-5">
+            <div className="space-y-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <UiIcon name="globe" size={16} className="text-[var(--accent)]" />

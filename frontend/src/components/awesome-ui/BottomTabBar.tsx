@@ -5,11 +5,12 @@
  * (mobile web navigation pattern).
  */
 import React, { useState } from "react";
+import { UiIcon, isUiIconName, type UiIconName } from "./UiIcon";
 
 export interface BottomTab {
   id: string;
   label: string;
-  icon?: string;
+  icon?: UiIconName | string;
   badge?: number;
 }
 
@@ -41,7 +42,7 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
   const active = activeProp ?? internalActive;
 
   return (
-    <nav data-bottomtab-bar aria-label={label} className={`w-full rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
+    <nav data-bottomtab-bar aria-label={label} className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-lift)] ${className}`}>
       <div data-bottomtab-items className="flex items-stretch px-2 pb-[env(safe-area-inset-bottom)]">
         {list.map((tab) => {
           const isActive = tab.id === active;
@@ -52,18 +53,22 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
               data-bottomtab-item={tab.id}
               aria-current={isActive ? "page" : "false"}
               onClick={() => { setInternalActive(tab.id); onChange?.(tab.id); }}
-              className={`relative flex flex-1 flex-col items-center gap-0.5 py-2 transition-colors ${
+              className={`relative flex flex-1 flex-col items-center gap-0.5 py-2.5 transition-colors ${
                 isActive
-                  ? "text-violet-600 dark:text-violet-400"
-                  : "text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300"
+                  ? "text-[var(--accent)] font-semibold"
+                  : "text-[var(--ink-3)] hover:text-[var(--ink)]"
               }`}
             >
-              <span data-bottomtab-icon={tab.id} aria-hidden="true" className="text-lg leading-5">{tab.icon || ""}</span>
-              <span data-bottomtab-label={tab.id} className="text-[10px] font-medium">{tab.label}</span>
-              {tab.badge ? (
-                <span data-bottomtab-badge={tab.id} className="absolute -right-2 -top-1.5 rounded-full bg-red-500 px-1.5 text-[10px] font-bold leading-4 text-white">{tab.badge}</span>
+              {tab.icon ? (
+                <span data-bottomtab-icon={tab.id} aria-hidden="true" className="leading-5">
+                  {isUiIconName(tab.icon) ? <UiIcon name={tab.icon} size={16} /> : <span className="text-base">{tab.icon}</span>}
+                </span>
               ) : null}
-              <span data-bottomtab-indicator={tab.id} aria-hidden="true" className={`${isActive ? "block" : "hidden"} absolute -top-px inset-x-4 h-0.5 rounded-full bg-violet-600 dark:bg-violet-400`}></span>
+              <span data-bottomtab-label={tab.id} className="text-[11px] font-medium">{tab.label}</span>
+              {tab.badge ? (
+                <span data-bottomtab-badge={tab.id} className="absolute -right-2 -top-1.5 rounded-full bg-[var(--bad)] px-1.5 text-[10px] font-bold leading-4 text-white">{tab.badge}</span>
+              ) : null}
+              <span data-bottomtab-indicator={tab.id} aria-hidden="true" className={`${isActive ? "block" : "hidden"} absolute -top-px inset-x-4 h-0.5 rounded-full bg-[var(--accent)]`}></span>
             </button>
           );
         })}

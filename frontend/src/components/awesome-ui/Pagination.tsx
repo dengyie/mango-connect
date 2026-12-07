@@ -38,7 +38,7 @@ export const paginationSlots = (page: number, pageCount: number, siblingCount = 
 };
 
 const BASE =
-  "inline-flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex h-7 min-w-7 items-center justify-center rounded-lg px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40";
 
 export const Pagination: React.FC<PaginationProps> = ({
   page,
@@ -61,7 +61,7 @@ export const Pagination: React.FC<PaginationProps> = ({
       aria-label={label}
       disabled={target < 1 || target > pageCount}
       onClick={() => go(target)}
-      className={`${BASE} text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100`}
+      className={`${BASE} text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]`}
     >
       <UiIcon name={icon} size={13} />
     </button>
@@ -73,7 +73,7 @@ export const Pagination: React.FC<PaginationProps> = ({
       {edge(page - 1, "上一页", "chevron-left")}
       {slots.map((slot, index) =>
         slot === "gap" ? (
-          <span key={`gap-${index}`} aria-hidden="true" className="px-1 text-[11px] text-zinc-400">
+          <span key={`gap-${index}`} aria-hidden="true" className="px-1 text-[11px] text-[var(--ink-3)]">
             …
           </span>
         ) : (
@@ -83,10 +83,10 @@ export const Pagination: React.FC<PaginationProps> = ({
             aria-label={`第 ${slot} 页`}
             aria-current={slot === page ? "page" : undefined}
             onClick={() => go(slot)}
-            className={`${BASE} tabular-nums ${
+            className={`${BASE} tabular ${
               slot === page
-                ? "bg-indigo-600 text-white"
-                : "text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                ? "bg-[var(--accent)] text-[var(--accent-fg)] font-semibold"
+                : "text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
             }`}
           >
             {slot}

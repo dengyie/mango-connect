@@ -2,9 +2,9 @@
 import React, { useEffect, useRef } from "react";
 
 export interface FluidContourBackdropProps {
-  /** Ink RGB normalized [0-1], default [0.17, 0.23, 0.19] */
+  /** Ink RGB normalized [0-1], defaults dynamically to Warm Paper / Warm Obsidian */
   inkColor?: [number, number, number];
-  /** Paper RGB normalized [0-1], default [0.98, 0.98, 0.96] */
+  /** Paper RGB normalized [0-1] */
   paperColor?: [number, number, number];
   /** Animation time delta factor, default 0.035 */
   speed?: number;
@@ -100,13 +100,18 @@ void main() {
 }
 `;
 
-// Module-level defaults: a fresh array literal per render would change the
-// effect deps identity every parent render and rebuild the WebGL context.
-const DEFAULT_INK_COLOR: [number, number, number] = [0.17, 0.23, 0.19];
-const DEFAULT_PAPER_COLOR: [number, number, number] = [0.98, 0.98, 0.96];
+const LIGHT_INK_COLOR: [number, number, number] = [0.24, 0.20, 0.16];
+const DARK_INK_COLOR: [number, number, number] = [0.92, 0.85, 0.78];
+const DEFAULT_PAPER_COLOR: [number, number, number] = [0.97, 0.96, 0.93];
+
+function isDocumentDark(): boolean {
+  if (typeof document === "undefined") return false;
+  const root = document.documentElement;
+  return root.classList.contains("dark") || root.dataset.resolvedTheme === "dark";
+}
 
 export const FluidContourBackdrop: React.FC<FluidContourBackdropProps> = ({
-  inkColor = DEFAULT_INK_COLOR,
+  inkColor,
   paperColor = DEFAULT_PAPER_COLOR,
   speed = 0.035,
   interactive = true,
@@ -176,7 +181,10 @@ export const FluidContourBackdrop: React.FC<FluidContourBackdropProps> = ({
       const uInk = gl.getUniformLocation(prog, "u_ink");
       const uPaper = gl.getUniformLocation(prog, "u_paper");
 
-      gl.uniform3fv(uInk, inkColor);
+      const resolveInk = (): [number, number, number] =>
+        inkColor ?? (isDocumentDark() ? DARK_INK_COLOR : LIGHT_INK_COLOR);
+
+      gl.uniform3fv(uInk, resolveInk());
       gl.uniform3fv(uPaper, paperColor);
 
       const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
@@ -214,8 +222,6 @@ export const FluidContourBackdrop: React.FC<FluidContourBackdropProps> = ({
       window.addEventListener("pointermove", onPointerMove, { passive: true });
       document.documentElement.addEventListener("pointerleave", onPointerLeave);
 
-      // Guard matchMedia (absent in jsdom); resolve before any listener is
-      // registered so a throw here cannot leak the handlers below.
       const reducedQuery =
         typeof window.matchMedia === "function"
           ? window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -231,6 +237,14 @@ export const FluidContourBackdrop: React.FC<FluidContourBackdropProps> = ({
         gl.uniform2f(uMouse, mouse.x, mouse.y);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       };
+
+      const onThemeChange = () => {
+        if (!inkColor) {
+          gl.uniform3fv(uInk, isDocumentDark() ? DARK_INK_COLOR : LIGHT_INK_COLOR);
+          if (reducedQuery.matches) draw();
+        }
+      };
+      window.addEventListener("mango-connect-theme-change", onThemeChange);
 
       const loop = (now: number) => {
         raf = requestAnimationFrame(loop);
@@ -273,6 +287,7 @@ export const FluidContourBackdrop: React.FC<FluidContourBackdropProps> = ({
         window.removeEventListener("pointermove", onPointerMove);
         document.documentElement.removeEventListener("pointerleave", onPointerLeave);
         window.removeEventListener("resize", onResize);
+        window.removeEventListener("mango-connect-theme-change", onThemeChange);
         document.removeEventListener("visibilitychange", onVisibility);
 
         if (buf) gl.deleteBuffer(buf);

@@ -1,13 +1,12 @@
 // Source: awesome-ui v3.19.0 llms.txt #234
 /**
- * StatsBand - Marketing metrics band: 3-4 column big-number stats with
- * labels and optional trend footnotes in a single band section
- * (landing page social proof numbers pattern).
+ * StatsBand - Marketing metrics band: 2-4 column big-number stats with
+ * labels and optional trend footnotes in a single band section.
  */
 import React from "react";
 
 export interface StatItem {
-  value: string;
+  value: React.ReactNode;
   label: string;
   note?: string;
 }
@@ -18,10 +17,10 @@ export interface StatsBandProps {
 }
 
 const DEFAULT_STATS: StatItem[] = [
-  { value: "235+", label: "Production components", note: "React / Vue / Vanilla" },
-  { value: "771", label: "Regression tests", note: "jsdom + SSR + compile" },
-  { value: "706", label: "Source files", note: "Single-file, copy-paste" },
-  { value: "3.5k", label: "Reference screens", note: "Mobbin-curated patterns" },
+  { value: "24+", label: "覆盖地区", note: "亚太 / 美洲 / 欧洲" },
+  { value: "99.9%", label: "在线可用性", note: "实时节点探活" },
+  { value: "6+", label: "支持客户端", note: "全平台一键导入" },
+  { value: "4", label: "订阅协议格式", note: "Clash / Mihomo / Sing-Box" },
 ];
 
 const columnsFor = (count: number) => {
@@ -38,13 +37,41 @@ export const StatsBand: React.FC<StatsBandProps> = ({
   const list = Array.isArray(stats) ? stats : [];
 
   return (
-    <div data-stats-band className={`w-full rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
-      <div data-stats-grid className={`grid grid-cols-1 divide-y divide-zinc-100 dark:divide-zinc-800 ${columnsFor(list.length)} sm:divide-x sm:divide-y-0`}>
+    <div
+      data-stats-band
+      className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
+    >
+      <div
+        data-stats-grid
+        className={`grid grid-cols-1 divide-y divide-[var(--line)] ${columnsFor(list.length)} sm:divide-x sm:divide-y-0`}
+      >
         {list.map((stat, index) => (
-          <div key={index} data-stats-cell={index} className="flex flex-col items-center gap-1 px-4 py-3 text-center">
-            <span data-stats-value={stat.value} className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">{stat.value}</span>
-            <span data-stats-label={stat.label} className="text-sm font-medium text-zinc-600 dark:text-zinc-300">{stat.label}</span>
-            {stat.note ? <p data-stats-note={index} className="mt-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">{stat.note}</p> : null}
+          <div
+            key={index}
+            data-stats-cell={index}
+            className="flex flex-col items-center gap-1 px-4 py-5 text-center"
+          >
+            <span
+              data-stats-value={
+                typeof stat.value === "string" || typeof stat.value === "number"
+                  ? String(stat.value)
+                  : undefined
+              }
+              className="tabular text-2xl font-bold tracking-tight text-[var(--ink)] sm:text-3xl"
+            >
+              {stat.value}
+            </span>
+            <span
+              data-stats-label={stat.label}
+              className="text-xs font-semibold text-[var(--ink-2)] sm:text-sm"
+            >
+              {stat.label}
+            </span>
+            {stat.note ? (
+              <p data-stats-note={index} className="mt-0.5 text-[11px] text-[var(--ink-3)]">
+                {stat.note}
+              </p>
+            ) : null}
           </div>
         ))}
       </div>

@@ -20,21 +20,21 @@ export interface ConfirmDialogProps {
 
 const TONE_META = {
   danger: {
-    chip: "bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400",
+    chip: "bg-[var(--bad-wash)] text-[var(--bad)]",
     button:
-      "bg-red-600 hover:bg-red-500 focus-visible:ring-red-500",
+      "bg-[var(--bad)] text-white hover:opacity-90 focus-visible:ring-[var(--bad)]",
     icon: "alert-triangle" as const,
   },
   warning: {
-    chip: "bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400",
+    chip: "bg-[var(--warn-wash)] text-[var(--warn)]",
     button:
-      "bg-amber-500 hover:bg-amber-400 focus-visible:ring-amber-500",
+      "bg-[var(--warn)] text-white hover:opacity-90 focus-visible:ring-[var(--warn)]",
     icon: "alert-triangle" as const,
   },
   default: {
-    chip: "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400",
+    chip: "bg-[var(--accent-wash)] text-[var(--accent-ink)]",
     button:
-      "bg-indigo-600 hover:bg-indigo-500 focus-visible:ring-indigo-500",
+      "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] focus-visible:ring-[var(--accent)]",
     icon: "info" as const,
   },
 };
@@ -86,7 +86,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       onClick={() => !loading && onCancel?.()}
     >
       <div
-        className={`w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-5 shadow-2xl ${className}`}
+        className={`w-full max-w-sm rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow-lift)] ${className}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">
@@ -94,17 +94,17 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <UiIcon name={meta.icon} size={18} />
           </span>
           <div className="min-w-0 pt-0.5">
-            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
+            <h2 className="text-sm font-semibold text-[var(--ink)]">{title}</h2>
             {description && (
-              <p className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{description}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">{description}</p>
             )}
           </div>
         </div>
 
         {requireText && (
           <div className="mt-4">
-            <label className="mb-1.5 block text-[11px] text-zinc-500 dark:text-zinc-400">
-              请输入 <span className="font-mono font-semibold text-zinc-700 dark:text-zinc-200">{requireText}</span> 以确认
+            <label className="mb-1.5 block text-[11px] text-[var(--ink-2)]">
+              请输入 <span className="font-mono-code font-semibold text-[var(--ink)]">{requireText}</span> 以确认
             </label>
             <input
               type="text"
@@ -112,7 +112,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               onChange={(e) => setTyped(e.target.value)}
               placeholder={requireText}
               autoFocus
-              className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="font-mono-code w-full rounded-xl border border-[var(--line-2)] bg-[var(--paper)] px-3 py-1.5 text-xs text-[var(--ink)] placeholder:text-[var(--ink-3)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
             />
           </div>
         )}
@@ -122,7 +122,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             onClick={() => onCancel?.()}
             disabled={loading}
-            className="rounded-lg border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50"
+            className="rounded-xl border border-[var(--line-2)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)] disabled:opacity-50"
           >
             {cancelText}
           </button>
@@ -130,7 +130,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             onClick={() => canConfirm && onConfirm?.()}
             disabled={!canConfirm}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 ${meta.button}`}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${meta.button}`}
           >
             {loading && <UiIcon name="loader" size={12} className="animate-spin" />}
             {confirmText}

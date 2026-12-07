@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "../layout/AppShell";
 import { AlertBanner } from "../components/awesome-ui/AlertBanner";
 import { DataTable, type DataTableColumn, type DataTableRow } from "../components/awesome-ui/DataTable";
+import EventTagGrid, { type EventTagGroup } from "../components/awesome-ui/EventTagGrid";
 import { FilterToolbar, type FilterChip } from "../components/awesome-ui/FilterToolbar";
 import { MetricStrip, type MetricStripItem } from "../components/awesome-ui/MetricStrip";
 import { NoResultsState } from "../components/awesome-ui/NoResultsState";
@@ -9,10 +10,11 @@ import { PageHeader } from "../components/awesome-ui/PageHeader";
 import { SegmentBreakdownBars, type SegmentBreakdownItem } from "../components/awesome-ui/SegmentBreakdownBars";
 import { SideDrawer } from "../components/awesome-ui/SideDrawer";
 import { SpotlightGlareCard } from "../components/awesome-ui/SpotlightGlareCard";
-import StatusCountTabs, { type StatusCountTab } from "../components/awesome-ui/StatusCountTabs";
 import { StatusIndicator, type StatusType } from "../components/awesome-ui/StatusIndicator";
+import { Tabs, type TabItem } from "../components/awesome-ui/Tabs";
 import { Tag, type TagTone } from "../components/awesome-ui/Tag";
 import { UiIcon } from "../components/awesome-ui/UiIcon";
+import { copyText } from "../lib/clipboard";
 import { fmtIsoLocal } from "../lib/format";
 import { useToast } from "../lib/toast";
 import type { PageBootstrap, PoolNode } from "../types/bootstrap";
@@ -38,10 +40,9 @@ const STATUS_META: Record<
 };
 
 const SEGMENT_TONES: Array<NonNullable<SegmentBreakdownItem["tone"]>> = [
-  "indigo",
+  "accent",
   "emerald",
   "amber",
-  "sky",
   "rose",
 ];
 
@@ -54,7 +55,11 @@ function normalizeStatus(node: PoolNode): NodeStatusKey {
 }
 
 function isTimed(node: PoolNode, status: NodeStatusKey): node is PoolNode & { delay: number } {
-  return (status === "alive" || status === "suspect") && typeof node.delay === "number" && Number.isFinite(node.delay);
+  return (
+    (status === "alive" || status === "suspect") &&
+    typeof node.delay === "number" &&
+    Number.isFinite(node.delay)
+  );
 }
 
 function formatDelayLabel(node: PoolNode, status: NodeStatusKey): string {
@@ -220,13 +225,16 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
     },
   ];
 
-  const statusTabs: StatusCountTab[] = [
-    { id: "all", label: "全部", count: counts.total },
-    { id: "alive", label: "可用", count: counts.alive },
-    { id: "suspect", label: "存疑", count: counts.suspect },
-    { id: "dead", label: "死亡", count: counts.dead },
-    { id: "other", label: "未探测", count: counts.other },
-  ];
+  const statusTabs: TabItem[] = useMemo(
+    () => [
+      { id: "all", label: "全部", badge: counts.total },
+      { id: "alive", label: "可用", badge: counts.alive, icon: "check-circle" },
+      { id: "suspect", label: "存疑", badge: counts.suspect, icon: "alert-triangle" },
+      { id: "dead", label: "死亡", badge: counts.dead, icon: "circle-x" },
+      { id: "other", label: "未探测", badge: counts.other, icon: "clock" },
+    ],
+    [counts.total, counts.alive, counts.suspect, counts.dead, counts.other]
+  );
 
   const filteredNodes = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -286,12 +294,14 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
       list.push({
         label: "协议",
         value: protocolFilter,
-        valueTone: "indigo",
+        valueTone: "accent",
         removable: true,
       });
     }
     return list;
   }, [statusTab, protocolFilter, statusTabs]);
+
+  const hasFilters = statusTab !== "all" || protocolFilter !== "all" || search.trim() !== "";
 
   const handleChipRemove = (_index: number, chip: FilterChip) => {
     if (chip.label === "状态") setStatusTab("all");
@@ -331,19 +341,59 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
 
   const alignedAtFormatted = data.alignedAt ? fmtIsoLocal(data.alignedAt) : "";
 
+  const inspectorGroups = useMemo<EventTagGroup[]>(() => {
+    if (!selectedNode) return [];
+    const st = normalizeStatus(selectedNode);
+    const meta = STATUS_META[st];
+    return [
+      {
+        id: "basic",
+        title: "基础属性",
+        tags: [
+          { key: "节点名称", value: selectedNode.name, link: true },
+          { key: "协议类型", value: selectedNode.type || "unknown" },
+          { key: "传输支持", value: selectedNode.udp ? "支持 UDP" : "仅 TCP" },
+          { key: "当前状态", value: meta.label },
+        ],
+      },
+      {
+        id: "probe",
+        title: "链路探活状态",
+        tags: [
+          { key: "探测延迟", value: formatDelayLabel(selectedNode, st) },
+          {
+            key: "订阅状态",
+            value: st === "dead" ? "已移出订阅（每日复测）" : "已包含在订阅中",
+            link: st !== "dead",
+          },
+          {
+            key: "连续失败",
+            value:
+              typeof selectedNode.fails === "number" && selectedNode.fails > 0
+                ? `${selectedNode.fails} 次`
+                : "0 次",
+          },
+          { key: "安全范围", value: "不含地址与凭据" },
+        ],
+      },
+    ];
+  }, [selectedNode]);
+
   return (
     <div className="space-y-6">
       <section className="space-y-3 border-b border-[var(--line)] pb-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)]">节点现状</h1>
+            <h1 className="font-serif-display text-2xl font-bold tracking-tight text-[var(--ink)]">
+              节点现状
+            </h1>
             <StatusIndicator
               status={healthStatus}
               label={healthLabel}
               pingMs={counts.avgDelay > 0 ? counts.avgDelay : undefined}
             />
           </div>
-          <span id="nodes-updated" className="font-mono text-xs text-[var(--ink-3)]">
+          <span id="nodes-updated" className="font-mono-code text-xs text-[var(--ink-3)]">
             {updatedStamp}
           </span>
         </div>
@@ -388,10 +438,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
         </div>
       )}
 
-      <MetricStrip
-        metrics={metricItems}
-        className="!border-[var(--line)] !bg-[var(--paper-raised)]"
-      />
+      <MetricStrip metrics={metricItems} />
 
       {segmentItems.length > 0 ? (
         <SegmentBreakdownBars
@@ -400,17 +447,17 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
           caption="节点池协议分布"
           items={segmentItems}
           unit=" 个"
-          className="!border-[var(--line)] !bg-[var(--paper-raised)]"
         />
       ) : null}
 
       <section className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="overflow-x-auto">
-            <StatusCountTabs
+            <Tabs
               tabs={statusTabs}
-              value={statusTab}
-              size="sm"
+              activeId={statusTab}
+              variant="pills"
+              ariaLabel="按节点状态筛选"
               onChange={(id) => setStatusTab(id as FilterTabId)}
             />
           </div>
@@ -423,7 +470,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
                 className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
                   protocolFilter === "all"
                     ? "border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--accent-ink)]"
-                    : "border-[var(--line)] bg-[var(--paper-raised)] text-[var(--ink-2)] hover:text-[var(--ink)]"
+                    : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink-2)] hover:text-[var(--ink)]"
                 }`}
               >
                 全部协议
@@ -436,7 +483,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
                   className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
                     protocolFilter === proto
                       ? "border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--accent-ink)]"
-                      : "border-[var(--line)] bg-[var(--paper-raised)] text-[var(--ink-2)] hover:text-[var(--ink)]"
+                      : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink-2)] hover:text-[var(--ink)]"
                   }`}
                 >
                   {proto}
@@ -452,9 +499,11 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
           searchPlaceholder="按名称筛选"
           view={viewMode}
           viewOnChange={setViewMode}
+          actionLabel={hasFilters ? "重置筛选" : undefined}
+          actionIcon="refresh"
+          onAction={clearAllFilters}
           onSearch={setSearch}
           onChipRemove={handleChipRemove}
-          className="!border-[var(--line)] !bg-[var(--paper-raised)]"
         />
 
         {sortedNodes.length === 0 ? (
@@ -462,7 +511,6 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
             query={search.trim()}
             clearLabel="清除筛选"
             onClearFilters={clearAllFilters}
-            className="!border-[var(--line)] !bg-[var(--paper-raised)]"
           />
         ) : viewMode === "grid" ? (
           <div id="nodes-grid" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -476,7 +524,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
               return (
                 <SpotlightGlareCard
                   key={`${node.name}-${index}`}
-                  glareOpacity={0.28}
+                  glareOpacity={0.22}
                   className={`cursor-pointer p-4 ${st === "dead" ? "opacity-75" : ""}`}
                   onClick={() => setSelectedNode(node)}
                 >
@@ -509,7 +557,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
                           {delayLabel}
                         </span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200/80 dark:bg-zinc-800">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-2)]">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ${
                             timed ? delayBarColor(node.delay) : "bg-transparent"
@@ -521,7 +569,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-[var(--ink-2)]">
                       <div className="flex items-center gap-1.5">
-                        <Tag label={node.type || "unknown"} tone="indigo" size="sm" />
+                        <Tag label={node.type || "unknown"} tone="accent" size="sm" />
                         <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 font-mono text-[10px]">
                           {node.udp ? "UDP" : "TCP"}
                         </span>
@@ -536,7 +584,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
             })}
           </div>
         ) : (
-          <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper-raised)] p-2">
+          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-[var(--shadow)]">
             <DataTable
               columns={tableColumns}
               rows={tableRows}
@@ -562,13 +610,13 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
         title={selectedNode?.name || "节点详情"}
         description="网关实时探测详情（不含服务器地址与凭据）"
         side="right"
-        size="md"
+        size="lg"
         footer={
           <div className="flex justify-end">
             <button
               type="button"
               onClick={() => setSelectedNode(null)}
-              className="rounded-lg bg-[var(--ink)] px-3.5 py-1.5 text-xs font-semibold text-[var(--paper)]"
+              className="rounded-xl bg-[var(--ink)] px-3.5 py-1.5 text-xs font-semibold text-[var(--paper)]"
             >
               关闭
             </button>
@@ -589,46 +637,22 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
                     label={meta.label}
                     pingMs={isTimed(selectedNode, st) ? Math.round(selectedNode.delay) : undefined}
                   />
-                  <Tag label={selectedNode.type || "unknown"} tone="indigo" />
+                  <Tag label={selectedNode.type || "unknown"} tone="accent" />
                   <Tag label={selectedNode.udp ? "UDP 支持" : "仅 TCP"} tone="neutral" />
                 </div>
 
-                <dl className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-[var(--paper)]/70">
-                  <div className="flex items-center justify-between px-3.5 py-2.5">
-                    <dt className="text-[var(--ink-3)]">节点名称</dt>
-                    <dd className="font-semibold text-[var(--ink)]">{selectedNode.name}</dd>
-                  </div>
-                  <div className="flex items-center justify-between px-3.5 py-2.5">
-                    <dt className="text-[var(--ink-3)]">当前状态</dt>
-                    <dd className="font-medium text-[var(--ink)]">{meta.label}</dd>
-                  </div>
-                  <div className="flex items-center justify-between px-3.5 py-2.5">
-                    <dt className="text-[var(--ink-3)]">探测延迟</dt>
-                    <dd className="font-mono font-semibold text-[var(--ink)]">
-                      {formatDelayLabel(selectedNode, st)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between px-3.5 py-2.5">
-                    <dt className="text-[var(--ink-3)]">协议类型</dt>
-                    <dd className="font-mono text-[var(--ink)]">{selectedNode.type || "unknown"}</dd>
-                  </div>
-                  <div className="flex items-center justify-between px-3.5 py-2.5">
-                    <dt className="text-[var(--ink-3)]">订阅状态</dt>
-                    <dd className="text-[var(--ink)]">
-                      {st === "dead" ? "已移出订阅（每日复活复测）" : "已包含在订阅中"}
-                    </dd>
-                  </div>
-                  {typeof selectedNode.fails === "number" && selectedNode.fails > 0 ? (
-                    <div className="flex items-center justify-between px-3.5 py-2.5">
-                      <dt className="text-[var(--ink-3)]">连续失败次数</dt>
-                      <dd className="font-mono text-amber-600 dark:text-amber-400">
-                        {selectedNode.fails} 次
-                      </dd>
-                    </div>
-                  ) : null}
-                </dl>
+                <EventTagGrid
+                  title="基础属性与链路探活"
+                  groups={inspectorGroups}
+                  className="!shadow-none"
+                  onTagClick={(tag) => {
+                    void copyText(tag.value).then((ok) => {
+                      if (ok) pushToast(`已复制 ${tag.key}：${tag.value}`, "success");
+                    });
+                  }}
+                />
 
-                <div className="rounded-xl border border-[var(--line)] bg-[var(--paper-2)]/60 p-3.5 text-xs leading-relaxed text-[var(--ink-2)]">
+                <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface-2)]/60 p-4 text-xs leading-relaxed text-[var(--ink-2)]">
                   <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--ink)]">
                     <UiIcon name="info" size={14} className="text-[var(--accent)]" />
                     <span>探测策略说明</span>

@@ -1,6 +1,5 @@
-// 已查 awesome-ui v3.19.0 registry 无真实 QR 编码组件，使用 LiquidGlass #216 + SegmentedControl #265 + Modal #71 封装服务端 ISO/IEC 18004 SVG
+// 已查 awesome-ui v3.19.0 registry 无真实 QR 编码组件，使用 SegmentedControl #265 + Modal #71 封装服务端 ISO/IEC 18004 SVG
 import React, { useMemo, useState } from "react";
-import { LiquidGlass } from "./awesome-ui/LiquidGlass";
 import { SegmentedControl, type SegmentOption } from "./awesome-ui/SegmentedControl";
 import { Modal } from "./awesome-ui/Modal";
 import { UiIcon } from "./awesome-ui/UiIcon";
@@ -49,12 +48,7 @@ export const QrImportCard: React.FC<QrImportCardProps> = ({
 
   return (
     <div data-qr-box className={`mt-4 ${className}`}>
-      <LiquidGlass
-        variant="card"
-        intensity="light"
-        interactive={false}
-        className="!rounded-2xl !border-[var(--line)] !bg-[var(--paper-raised)]/80 !p-4 sm:!p-5"
-      >
+      <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)]/55 p-4">
         <div className="select-text space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ink-2)]">
@@ -64,7 +58,7 @@ export const QrImportCard: React.FC<QrImportCardProps> = ({
             <button
               type="button"
               onClick={() => setZoomOpen(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1 text-xs font-medium text-[var(--ink-2)] transition-colors hover:border-[var(--line-2)] hover:text-[var(--ink)]"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-2)] transition-colors hover:border-[var(--line-2)] hover:text-[var(--ink)]"
             >
               <UiIcon name="eye" size={13} />
               <span>放大二维码</span>
@@ -112,7 +106,7 @@ export const QrImportCard: React.FC<QrImportCardProps> = ({
                   type="button"
                   data-qr-copy
                   onClick={handleCopy}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line-2)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--paper-2)]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line-2)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-2)]"
                 >
                   <UiIcon name="copy" size={13} />
                   <span>复制当前导入内容</span>
@@ -121,7 +115,7 @@ export const QrImportCard: React.FC<QrImportCardProps> = ({
             </div>
           </div>
         </div>
-      </LiquidGlass>
+      </div>
 
       <Modal
         open={zoomOpen}
@@ -133,7 +127,7 @@ export const QrImportCard: React.FC<QrImportCardProps> = ({
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line-2)] bg-[var(--paper-raised)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--paper-2)]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line-2)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-2)]"
             >
               <UiIcon name="copy" size={13} />
               <span>复制导入内容</span>
@@ -141,7 +135,7 @@ export const QrImportCard: React.FC<QrImportCardProps> = ({
             <button
               type="button"
               onClick={() => setZoomOpen(false)}
-              className="rounded-lg bg-[var(--ink)] px-3 py-1.5 text-xs font-semibold text-[var(--paper)]"
+              className="rounded-xl bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
             >
               关闭
             </button>

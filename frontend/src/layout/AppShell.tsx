@@ -133,6 +133,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
       .map((r) => ({
         id: r.id,
         label: MOBILE_SHORT_LABELS[r.id] || r.label,
+        icon: r.icon,
       }));
   }, [authed, role, routeMap]);
 
@@ -177,9 +178,9 @@ const AppShellInner: React.FC<AppShellProps> = ({
       <img
         src="/brand/mango-connect-mark.png"
         alt=""
-        width={30}
-        height={30}
-        className="h-[30px] w-[30px] shrink-0 object-contain"
+        width={28}
+        height={28}
+        className="h-7 w-7 shrink-0 object-contain"
       />
       <span>mango-connect</span>
     </a>
@@ -191,7 +192,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
         <input type="hidden" name="csrf" value={logoutCsrf} />
         <button
           type="submit"
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[var(--ink-2)] transition-colors hover:bg-[var(--paper-2)] hover:text-[var(--ink)]"
+          className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
         >
           <UiIcon name="log-out" size={14} className="text-[var(--ink-3)]" />
           <span>退出登录</span>
@@ -200,7 +201,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
     ) : (
       <a
         href="/login"
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[var(--ink-2)] transition-colors hover:bg-[var(--paper-2)] hover:text-[var(--ink)] hover:no-underline"
+        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)] hover:no-underline"
       >
         <UiIcon name="log-in" size={14} className="text-[var(--ink-3)]" />
         <span>受邀登录</span>
@@ -220,13 +221,13 @@ const AppShellInner: React.FC<AppShellProps> = ({
             if (inDrawer) setDrawerOpen(false);
             setPaletteOpen(true);
           }}
-          className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--paper-raised)] px-2.5 py-1.5 text-xs text-[var(--ink-3)] transition-colors hover:border-[var(--line-2)] hover:text-[var(--ink)]"
+          className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink-3)] transition-colors hover:border-[var(--line-2)] hover:text-[var(--ink)]"
         >
           <span className="inline-flex items-center gap-2">
             <UiIcon name="search" size={13} />
             <span>快捷跳转</span>
           </span>
-          <kbd className="rounded border border-[var(--line)] bg-[var(--paper)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-3)]">
+          <kbd className="font-mono-code rounded border border-[var(--line)] bg-[var(--paper)] px-1.5 py-0.5 text-[10px] text-[var(--ink-3)]">
             ⌘K
           </kbd>
         </button>
@@ -239,10 +240,10 @@ const AppShellInner: React.FC<AppShellProps> = ({
           if (inDrawer) setDrawerOpen(false);
           navigateById(id);
         }}
-        className="!border-[var(--line)] !bg-[var(--paper-raised)]/85 shadow-xs"
+        className="!border-0 !bg-transparent !p-0 !shadow-none"
       />
 
-      <div className="mt-auto flex flex-col gap-3 border-t border-[var(--line)] pt-4">
+      <div className="mt-auto flex flex-col gap-2.5 border-t border-[var(--line)] pt-4">
         <ThemeToggle className="w-full justify-between" />
         {renderAuthAction()}
       </div>
@@ -257,9 +258,9 @@ const AppShellInner: React.FC<AppShellProps> = ({
         interactive={false}
       />
 
-      <div className="relative z-10 grid min-h-screen grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)]">
-        {/* Desktop sticky glass sidebar */}
-        <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:border-r lg:border-[var(--line)] lg:bg-[var(--paper)]/85 lg:px-4 lg:py-6 lg:backdrop-blur-md">
+      <div className="relative z-10 grid min-h-screen grid-cols-1 lg:grid-cols-[236px_minmax(0,1fr)]">
+        {/* Desktop slim sticky sidebar */}
+        <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:border-r lg:border-[var(--line)] lg:bg-[var(--paper)]/90 lg:px-4 lg:py-6 lg:backdrop-blur-md">
           {sidebarContent(false)}
         </aside>
 
@@ -273,7 +274,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
                 type="button"
                 onClick={() => setPaletteOpen(true)}
                 aria-label="快捷搜索"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--paper-raised)] text-[var(--ink-2)] transition-colors hover:text-[var(--ink)]"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-2)] transition-colors hover:text-[var(--ink)]"
               >
                 <UiIcon name="search" size={16} />
               </button>
@@ -282,7 +283,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
                 type="button"
                 onClick={() => setDrawerOpen(true)}
                 aria-label="打开导航菜单"
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper-raised)] px-3 text-xs font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--paper-2)]"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-2)]"
               >
                 <UiIcon name="menu" size={16} />
                 <span>菜单</span>
@@ -291,9 +292,9 @@ const AppShellInner: React.FC<AppShellProps> = ({
           </header>
 
           <main
-            className={`mx-auto px-4 pt-6 sm:px-8 lg:px-12 lg:pt-10 ${
-              authed ? "pb-24 lg:pb-16" : "pb-16"
-            } ${narrow ? "max-w-[680px]" : "max-w-[1120px]"}`}
+            className={`mx-auto px-5 pt-7 sm:px-8 lg:px-10 lg:py-9 ${
+              authed ? "pb-24 lg:pb-12" : "pb-12"
+            } ${narrow ? "max-w-[680px]" : "max-w-[1140px]"}`}
           >
             {children}
           </main>
@@ -320,7 +321,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
             active={active}
             label="快捷导航"
             onChange={(id) => navigateById(id)}
-            className="!border-[var(--line)] !bg-[var(--paper-raised)]/95 shadow-lg backdrop-blur-md"
+            className="!border-[var(--line)] !bg-[var(--surface)]/95 shadow-[var(--shadow-lift)] backdrop-blur-md"
           />
         </div>
       )}

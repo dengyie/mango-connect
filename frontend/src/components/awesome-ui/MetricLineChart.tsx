@@ -92,24 +92,24 @@ export default function MetricLineChart({
 
   const deltaCls =
     deltaTone === "up"
-      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+      ? "bg-[var(--ok-wash)] text-[var(--ok)]"
       : deltaTone === "down"
-        ? "bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300"
-        : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300";
+        ? "bg-[var(--bad-wash)] text-[var(--bad)]"
+        : "bg-[var(--surface-2)] text-[var(--ink-2)]";
   const deltaArrow = deltaTone === "up" ? "▲" : deltaTone === "down" ? "▼" : "—";
 
   return (
     <div
       data-metric-line-chart
-      className={`rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900 ${className}`}
+      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] ${className}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p data-metric-line-title className="text-sm font-medium text-zinc-500 dark:text-zinc-400">{headline}</p>
+          <p data-metric-line-title className="text-xs font-medium text-[var(--ink-2)]">{headline}</p>
           <p className="mt-0.5 flex items-center gap-2">
-            <span data-metric-line-value className="font-mono text-2xl font-semibold text-zinc-900 dark:text-zinc-50">{value}</span>
+            <span data-metric-line-value className="font-mono-code tabular text-2xl font-semibold text-[var(--ink)]">{value}</span>
             {delta ? (
-              <span data-metric-line-delta className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium ${deltaCls}`}>
+              <span data-metric-line-delta className={`tabular rounded-full px-2 py-0.5 text-[11px] font-medium ${deltaCls}`}>
                 {deltaArrow} {delta}
               </span>
             ) : null}
@@ -118,8 +118,8 @@ export default function MetricLineChart({
         <div
           data-metric-line-ranges
           role="tablist"
-          aria-label="Time range"
-          className="flex items-center gap-0.5 rounded-md border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-700 dark:bg-zinc-800"
+          aria-label="时间范围"
+          className="flex items-center gap-0.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5"
         >
           {rangeList.map((r) => (
             <button
@@ -129,10 +129,10 @@ export default function MetricLineChart({
               aria-selected={r === range}
               data-metric-line-range-option={r}
               onClick={() => pickRange(r)}
-              className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+              className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
                 r === range
-                  ? "bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-50"
-                  : "text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200"
+                  ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs font-semibold"
+                  : "text-[var(--ink-2)] hover:text-[var(--ink)]"
               }`}
             >
               {r}
@@ -160,8 +160,8 @@ export default function MetricLineChart({
                 x2={VIEW_W}
                 y1={y}
                 y2={y}
-                stroke="#3f3f46"
-                strokeOpacity={0.3}
+                stroke="var(--line-2)"
+                strokeOpacity={0.55}
                 strokeDasharray="3 4"
                 vectorEffect="non-scaling-stroke"
               />
@@ -191,7 +191,7 @@ export default function MetricLineChart({
                 x2={xAt(hover)}
                 y1={8}
                 y2={8 + plotH}
-                stroke="#a1a1aa"
+                stroke="var(--ink-3)"
                 strokeOpacity={0.6}
                 strokeDasharray="2 3"
                 vectorEffect="non-scaling-stroke"
@@ -236,7 +236,7 @@ export default function MetricLineChart({
             return (
               <span
                 key={f}
-                className="absolute -translate-y-1/2 text-[9px] leading-none text-zinc-400 dark:text-zinc-500"
+                className="tabular absolute -translate-y-1/2 text-[9px] leading-none text-[var(--ink-3)]"
                 style={{ top: `${(y / HEIGHT) * 100}%`, right: `${((PLOT_W + 6) / VIEW_W) * 100}%` }}
               >
                 {t}
@@ -249,7 +249,7 @@ export default function MetricLineChart({
             return (
               <span
                 key={`x-${label}-${i}`}
-                className="absolute -translate-x-1/2 text-[9px] leading-none text-zinc-400 dark:text-zinc-500"
+                className="tabular absolute -translate-x-1/2 text-[9px] leading-none text-[var(--ink-3)]"
                 style={{ top: `${((HEIGHT - PAD_BOTTOM + 8) / HEIGHT) * 100}%`, left: `${(xAt(i) / VIEW_W) * 100}%` }}
               >
                 {label}
@@ -261,19 +261,19 @@ export default function MetricLineChart({
           {hover !== null && n > 0 ? (
             <div
               data-metric-line-tooltip
-              className="absolute z-10 -translate-x-1/2 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 shadow-md dark:border-zinc-700 dark:bg-zinc-800"
+              className="absolute z-10 -translate-x-1/2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 shadow-[var(--shadow-lift)]"
               style={{
                 top: 0,
                 left: `${(xAt(hover) / VIEW_W) * 100}%`,
                 transform: `translateX(${hover > n / 2 ? "-90%" : "-10%"})`,
               }}
             >
-              <p className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">{labels[hover]}</p>
+              <p className="text-[10px] font-medium text-[var(--ink-3)]">{labels[hover]}</p>
               {series.map((s) => (
                 <p key={s.name} className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[11px]">
                   <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: s.color }} />
-                  <span className="text-zinc-500 dark:text-zinc-400">{s.name}</span>
-                  <span className="ml-auto font-mono font-medium text-zinc-900 dark:text-zinc-50">
+                  <span className="text-[var(--ink-2)]">{s.name}</span>
+                  <span className="font-mono-code tabular ml-auto font-medium text-[var(--ink)]">
                     {s.values[hover] ?? 0}{unit}
                   </span>
                 </p>
@@ -287,7 +287,7 @@ export default function MetricLineChart({
       {series.length > 1 ? (
         <div data-metric-line-legend className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
           {series.map((s) => (
-            <span key={s.name} className="flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+            <span key={s.name} className="flex items-center gap-1.5 text-[11px] text-[var(--ink-2)]">
               <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: s.color }} />
               {s.name}
             </span>

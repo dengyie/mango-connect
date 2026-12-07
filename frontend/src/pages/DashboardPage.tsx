@@ -3,12 +3,15 @@ import { AppShell } from "../layout/AppShell";
 import { ClientImportTiles } from "../components/ClientImportTiles";
 import { QrImportCard } from "../components/QrImportCard";
 import { Accordion, type AccordionItem } from "../components/awesome-ui/Accordion";
+import { ActivityRings, type ActivityRing } from "../components/awesome-ui/ActivityRings";
 import { AlertBanner, type AlertBannerTone } from "../components/awesome-ui/AlertBanner";
 import { AnimatedCounter } from "../components/awesome-ui/AnimatedCounter";
 import { ConfirmDialog } from "../components/awesome-ui/ConfirmDialog";
 import { FormField } from "../components/awesome-ui/FormField";
 import { LiquidGlass } from "../components/awesome-ui/LiquidGlass";
-import { PageHeader } from "../components/awesome-ui/PageHeader";
+import { OnboardingChecklist, type OnboardingTask } from "../components/awesome-ui/OnboardingChecklist";
+import { ProfileHeader } from "../components/awesome-ui/ProfileHeader";
+import { ResourceList, type ResourceItem } from "../components/awesome-ui/ResourceList";
 import { StatCard } from "../components/awesome-ui/StatCard";
 import { Tag } from "../components/awesome-ui/Tag";
 import { UiIcon } from "../components/awesome-ui/UiIcon";
@@ -30,12 +33,18 @@ const ERR_CODE_TEXT: Record<string, string> = {
   quota_exceeded: "本期流量已用完，无法下载配置",
 };
 
-const FORMAT_CHIPS = [
-  { fmt: "singbox", label: "Sing-Box JSON" },
-  { fmt: "surge", label: "Surge CONF" },
-  { fmt: "qx", label: "Quantumult X" },
-  { fmt: "uri", label: "URI 列表" },
-] as const;
+const FORMAT_ITEMS: Array<{
+  fmt: string;
+  name: string;
+  kind: string;
+  kindTone: NonNullable<ResourceItem["kindTone"]>;
+  icon: NonNullable<ResourceItem["icon"]>;
+}> = [
+  { fmt: "singbox", name: "Sing-Box JSON", kind: "JSON", kindTone: "amber", icon: "code" },
+  { fmt: "surge", name: "Surge CONF", kind: "CONF", kindTone: "emerald", icon: "file-text" },
+  { fmt: "qx", name: "Quantumult X", kind: "CONF", kindTone: "zinc", icon: "sliders" },
+  { fmt: "uri", name: "URI 列表", kind: "TXT", kindTone: "zinc", icon: "list" },
+];
 
 const ACCORDION_ITEMS: AccordionItem[] = [
   {
@@ -67,17 +76,27 @@ function resolveStatusBanner(reason: string): { tone: AlertBannerTone; title: st
   }
 }
 
-function resolveMeterScale(quotaBytes: number): { divisor: number; unit: string } {
-  if (quotaBytes >= 1024 ** 3) return { divisor: 1024 ** 3, unit: "GB" };
-  if (quotaBytes >= 1024 ** 2) return { divisor: 1024 ** 2, unit: "MB" };
-  if (quotaBytes >= 1024) return { divisor: 1024, unit: "KB" };
+function resolveMeterScale(bytes: number): { divisor: number; unit: string } {
+  if (bytes >= 1024 ** 3) return { divisor: 1024 ** 3, unit: "GB" };
+  if (bytes >= 1024 ** 2) return { divisor: 1024 ** 2, unit: "MB" };
+  if (bytes >= 1024) return { divisor: 1024, unit: "KB" };
   return { divisor: 1, unit: "B" };
+}
+
+function triggerDownload(href: string): void {
+  const link = document.createElement("a");
+  link.href = href;
+  link.setAttribute("download", "");
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
 }
 
 const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
   const { pushToast } = useToast();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [regenSubmitting, setRegenSubmitting] = useState(false);
+  const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>({});
   const regenFormRef = useRef<HTMLFormElement | null>(null);
 
   const { user } = data;
@@ -108,9 +127,66 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
     };
   }, [user.expireTs]);
 
-  const meterScale = useMemo(() => resolveMeterScale(quotaBytes), [quotaBytes]);
+  const meterScale = useMemo(() => resolveMeterScale(quotaBytes || usedBytes), [quotaBytes, usedBytes]);
   const meterUsed = Number((usedBytes / meterScale.divisor).toFixed(2));
   const meterLimit = Number((quotaBytes / meterScale.divisor).toFixed(2));
+
+  const cycleMetrics = useMemo(() => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const startSec = Number(data.cycleStart) > 0 ? Number(data.cycleStart) : nowSec - 86400;
+    let endSec = startSec + 30 * 86400;
+    if (data.nextReset) {
+      const parsed = Date.parse(`${data.nextReset}T00:00:00`);
+      if (Number.isFinite(parsed) && parsed / 1000 > startSec) {
+        endSec = Math.floor(parsed / 1000);
+      }
+    }
+    const totalDays = Math.max(1, Math.round((endSec - startSec) / 86400));
+    const elapsedDays = Math.max(0, Math.min(totalDays, Math.floor((nowSec - startSec) / 86400) + 1));
+    return { elapsedDays, totalDays };
+  }, [data.cycleStart, data.nextReset]);
+
+  const activityRings: ActivityRing[] = useMemo(() => {
+    const quotaGoal = hasQuota ? meterLimit : Math.max(1, Math.ceil(meterUsed * 1.25) || 10);
+    return [
+      {
+        id: "quota",
+        label: "本期已用流量",
+        value: meterUsed,
+        goal: quotaGoal,
+        unit: meterScale.unit,
+        tone: "accent",
+      },
+      {
+        id: "cycle",
+        label: "当月周期进度",
+        value: cycleMetrics.elapsedDays,
+        goal: cycleMetrics.totalDays,
+        unit: "天",
+        tone: "amber",
+      },
+      {
+        id: "nodes",
+        label: "分享节点覆盖",
+        value: data.nodeCount,
+        goal: Math.max(1, data.nodeCount),
+        unit: "个",
+        tone: "emerald",
+      },
+    ];
+  }, [hasQuota, meterLimit, meterUsed, meterScale.unit, cycleMetrics, data.nodeCount]);
+
+  const resourceItems: ResourceItem[] = useMemo(
+    () =>
+      FORMAT_ITEMS.map((item) => ({
+        name: item.name,
+        path: `/sub/download?fmt=${item.fmt}`,
+        kind: item.kind,
+        kindTone: item.kindTone,
+        icon: item.icon,
+      })),
+    []
+  );
 
   const statusBanner = data.statusReason ? resolveStatusBanner(data.statusReason) : null;
   const errDisplay = data.err ? ERR_CODE_TEXT[data.err] || data.err : "";
@@ -119,8 +195,56 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
     const ok = await copyText(data.subUrl);
     if (ok) {
       pushToast("订阅链接已复制", "success");
+      setCompletedSteps((prev) => ({ ...prev, "import-sub": true }));
     } else {
       pushToast("复制失败，请手动复制订阅链接", "error");
+    }
+  };
+
+  const onboardingTasks: OnboardingTask[] = useMemo(
+    () => [
+      {
+        id: "install-client",
+        title: "安装客户端",
+        description: "前往客户端下载页获取本站国内镜像或官方安装包",
+        done: Boolean(completedSteps["install-client"]),
+        actionText: "去下载",
+      },
+      {
+        id: "import-sub",
+        title: "导入订阅链接",
+        description: "点击右侧复制订阅链接、扫码或上方按钮一键导入配置",
+        done: Boolean(completedSteps["import-sub"]),
+        actionText: data.subUrl ? "复制链接" : undefined,
+      },
+      {
+        id: "check-nodes",
+        title: "验证节点连通性",
+        description: "打开节点现状页面查看实时可用性与延迟分布",
+        done: Boolean(completedSteps["check-nodes"]),
+        actionText: "查看节点",
+      },
+    ],
+    [completedSteps, data.subUrl]
+  );
+
+  const handleToggleOnboarding = (task: OnboardingTask) => {
+    setCompletedSteps((prev) => ({ ...prev, [task.id]: !prev[task.id] }));
+  };
+
+  const handleOnboardingAction = (task: OnboardingTask) => {
+    if (task.id === "install-client") {
+      setCompletedSteps((prev) => ({ ...prev, "install-client": true }));
+      window.location.assign("/clients");
+      return;
+    }
+    if (task.id === "import-sub") {
+      void handleCopySubUrl();
+      return;
+    }
+    if (task.id === "check-nodes") {
+      setCompletedSteps((prev) => ({ ...prev, "check-nodes": true }));
+      window.location.assign("/nodes");
     }
   };
 
@@ -131,47 +255,36 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
 
   return (
     <div className="space-y-6">
-      <section className="space-y-4 border-b border-[var(--line)] pb-5">
-        <PageHeader
-          title="用户中心"
-          description="查看本期流量配额、专属订阅链接、客户端一键导入与账户安全设置"
-          statusText={hasRestriction ? undefined : "状态正常"}
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3.5">
-            <div
-              aria-hidden="true"
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[var(--line-2)] bg-[var(--accent-wash)] text-lg font-bold text-[var(--accent-ink)] shadow-xs"
-            >
-              {initial}
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-2xl font-bold tracking-tight text-[var(--ink)]">
-                  {user.username}
-                </h1>
-                <Tag
-                  label={isAdmin ? "管理员" : "成员"}
-                  tone={isAdmin ? "indigo" : "neutral"}
-                  icon={isAdmin ? "shield" : "user"}
-                />
-                <Tag
-                  label={hasRestriction ? "服务受限" : "状态正常"}
-                  tone={hasRestriction ? "amber" : "emerald"}
-                />
-              </div>
-              {user.email ? (
-                <p className="mt-0.5 truncate text-xs text-[var(--ink-3)]">{user.email}</p>
-              ) : null}
-            </div>
-          </div>
-
+      <ProfileHeader
+        name={user.username}
+        initials={initial}
+        headline={isAdmin ? "管理员 · 受邀节点订阅成员" : "受邀节点订阅成员"}
+        subtitle={user.email || undefined}
+        statusText={hasRestriction ? "服务受限" : "状态正常"}
+        statusTone={hasRestriction ? "away" : "ok"}
+        badges={
+          <>
+            <Tag
+              label={isAdmin ? "管理员" : "成员"}
+              tone={isAdmin ? "accent" : "neutral"}
+              icon={isAdmin ? "shield" : "user"}
+            />
+            <Tag
+              label={hasRestriction ? "服务受限" : "状态正常"}
+              tone={hasRestriction ? "amber" : "emerald"}
+            />
+          </>
+        }
+        stats={[
+          { label: "分享节点", value: <AnimatedCounter target={data.nodeCount} suffix=" 个" /> },
+          { label: "最近拉取", value: fmtTs(data.lastUsed) },
+        ]}
+        actions={
           <nav aria-label="快捷入口" className="flex flex-wrap items-center gap-2">
             {isAdmin ? (
               <a
                 href="/admin"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line-2)] bg-[var(--paper-raised)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--paper-2)] hover:no-underline"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line-2)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-2)] hover:no-underline"
               >
                 <UiIcon name="users" size={14} className="text-[var(--accent)]" />
                 <span>管理页</span>
@@ -179,21 +292,21 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
             ) : null}
             <a
               href="/dashboard/usage"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line-2)] bg-[var(--paper-raised)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--paper-2)] hover:no-underline"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line-2)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-2)] hover:no-underline"
             >
               <UiIcon name="activity" size={14} className="text-[var(--accent)]" />
               <span>流量明细</span>
             </a>
             <a
               href="/nodes"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line-2)] bg-[var(--paper-raised)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--paper-2)] hover:no-underline"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line-2)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-2)] hover:no-underline"
             >
               <UiIcon name="globe" size={14} className="text-[var(--accent)]" />
               <span>节点现状</span>
             </a>
           </nav>
-        </div>
-      </section>
+        }
+      />
 
       {(statusBanner || data.msg || errDisplay) && (
         <div className="space-y-2.5">
@@ -206,101 +319,86 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
       )}
 
       <section aria-label="账户概览" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="flex flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--paper-raised)]">
-          <StatCard
-            label="本期用量"
-            value={usageValue}
-            icon="activity"
-            className="!rounded-none !border-0 !bg-transparent !pb-1"
-          />
-          <p className="px-4 pb-3.5 text-xs text-[var(--ink-2)]">
-            {usageNote} ·{" "}
-            <a href="/dashboard/usage" className="font-semibold text-[var(--accent)] hover:underline">
-              查看明细
-            </a>
-          </p>
-        </div>
+        <StatCard
+          label="本期用量"
+          value={usageValue}
+          icon="activity"
+          subtitle={
+            <>
+              {usageNote} ·{" "}
+              <a href="/dashboard/usage" className="font-semibold text-[var(--accent)] hover:underline">
+                查看明细
+              </a>
+            </>
+          }
+        />
 
-        <div className="flex flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--paper-raised)]">
-          <StatCard
-            label="到期时间"
-            value={expireInfo.value}
-            icon="calendar"
-            className="!rounded-none !border-0 !bg-transparent !pb-1"
-          />
-          <p className="px-4 pb-3.5 text-xs text-[var(--ink-2)]">{expireInfo.note}</p>
-        </div>
+        <StatCard
+          label="到期时间"
+          value={expireInfo.value}
+          icon="calendar"
+          subtitle={expireInfo.note}
+        />
 
-        <div className="flex flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--paper-raised)]">
-          <StatCard
-            label="下次重置"
-            value={data.nextReset || "—"}
-            icon="refresh"
-            className="!rounded-none !border-0 !bg-transparent !pb-1"
-          />
-          <p className="px-4 pb-3.5 text-xs text-[var(--ink-2)]">
-            周期起点 {fmtDate(data.cycleStart)} · 每月 {data.resetDay} 日
-          </p>
-        </div>
+        <StatCard
+          label="下次重置"
+          value={data.nextReset || "—"}
+          icon="refresh"
+          subtitle={`周期起点 ${fmtDate(data.cycleStart)} · 每月 ${data.resetDay} 日`}
+        />
 
-        <div className="flex flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--paper-raised)]">
-          <StatCard
-            label="分享节点"
-            value=""
-            icon="globe"
-            className="!rounded-none !border-0 !bg-transparent !pb-0"
-          />
-          <div className="px-4 pb-3.5">
-            <div className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-              <AnimatedCounter target={data.nodeCount} suffix=" 个" />
-            </div>
-            <p className="mt-1 text-xs text-[var(--ink-2)]">
-              最后拉取 {fmtTs(data.lastUsed)}
-            </p>
-          </div>
-        </div>
+        <StatCard
+          label="分享节点"
+          value={<AnimatedCounter target={data.nodeCount} suffix=" 个" />}
+          icon="globe"
+          subtitle={`最近拉取 ${fmtTs(data.lastUsed)}`}
+        />
       </section>
 
-      {hasQuota ? (
-        <UsageMeter
-          label="本期流量配额"
-          used={meterUsed}
-          limit={meterLimit}
-          unit={meterScale.unit}
-          showLegend
-          className="!border-[var(--line)] !bg-[var(--paper-raised)]"
-        />
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-[var(--paper-raised)] px-4 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--ok-wash)] text-[var(--ok)]">
-              <UiIcon name="activity" size={16} />
-            </span>
-            <div>
-              <p className="text-xs font-semibold text-[var(--ink)]">不限量流量配额</p>
-              <p className="text-xs text-[var(--ink-2)]">
-                当前账户未设置月度流量上限，本期已累计使用 {fmtBytes(usedBytes)}。
-              </p>
+      <section aria-label="配额与周期遥测" className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
+        {hasQuota ? (
+          <UsageMeter
+            label="本期流量配额"
+            used={meterUsed}
+            limit={meterLimit}
+            unit={meterScale.unit}
+            showLegend
+          />
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)]">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--ok-wash)] text-[var(--ok)]">
+                <UiIcon name="activity" size={17} />
+              </span>
+              <div>
+                <p className="text-xs font-semibold text-[var(--ink)]">不限量流量配额</p>
+                <p className="mt-0.5 text-xs text-[var(--ink-2)]">
+                  当前账户未设置月度流量上限，本期已累计使用 {fmtBytes(usedBytes)}。
+                </p>
+              </div>
             </div>
+            <a
+              href="/dashboard/usage"
+              className="text-xs font-semibold text-[var(--accent)] hover:underline"
+            >
+              查看流量明细 →
+            </a>
           </div>
-          <a
-            href="/dashboard/usage"
-            className="text-xs font-semibold text-[var(--accent)] hover:underline"
-          >
-            查看流量明细 →
-          </a>
-        </div>
-      )}
+        )}
+
+        <ActivityRings
+          rings={activityRings}
+          size={156}
+          strokeWidth={12}
+          gap={4}
+          caption="外环至内环依次为：本期已用流量、当月周期进度与分享节点覆盖。"
+        />
+      </section>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-        {/* Left column: Subscription Console */}
-        <LiquidGlass
-          variant="card"
-          intensity="light"
-          interactive={false}
-          className="!border-[var(--line)] !bg-[var(--paper-raised)]/85 !p-5 sm:!p-6"
-        >
-          <div className="select-text space-y-6">
+        {/* Left column: Subscription Console + Onboarding Checklist */}
+        <div className="space-y-6">
+          <section className="space-y-6 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-6 shadow-[var(--shadow)]">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">
               <div className="flex items-center gap-2">
                 <UiIcon name="zap" size={16} className="text-[var(--accent)]" />
@@ -319,7 +417,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
               <a
                 href="/sub/download"
                 download
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] shadow-xs transition-opacity hover:opacity-90 hover:no-underline"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] shadow-xs transition-colors hover:bg-[var(--accent-hover)] hover:no-underline"
               >
                 <UiIcon name="download" size={14} />
                 <span>下载 yml</span>
@@ -345,39 +443,47 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
             </div>
 
             <div className="space-y-2.5 border-t border-[var(--line)] pt-5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
-                <UiIcon name="code" size={14} className="text-[var(--accent)]" />
-                <span>其他格式下载</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {FORMAT_CHIPS.map((item) => (
+              <ResourceList
+                title="其他格式下载"
+                items={resourceItems}
+                onSelect={(item) => {
+                  if (item.path) triggerDownload(item.path);
+                }}
+                className="!shadow-none"
+              />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-[var(--ink-3)]">
+                <span>直链下载：</span>
+                {FORMAT_ITEMS.map((item) => (
                   <a
                     key={item.fmt}
                     href={`/sub/download?fmt=${item.fmt}`}
                     download
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-1.5 text-xs font-medium text-[var(--ink-2)] transition-colors hover:border-[var(--accent)] hover:text-[var(--ink)] hover:no-underline"
+                    className="font-medium text-[var(--ink-2)] transition-colors hover:text-[var(--accent)] hover:underline"
                   >
-                    <UiIcon name="download" size={12} />
-                    <span>{item.label}</span>
+                    {item.name}
                   </a>
                 ))}
               </div>
             </div>
 
-            <Accordion
-              items={ACCORDION_ITEMS}
-              className="!border-[var(--line)] !bg-[var(--paper)]/70"
-            />
-          </div>
-        </LiquidGlass>
+            <Accordion items={ACCORDION_ITEMS} className="!shadow-none" />
+          </section>
 
-        {/* Right column: Subscription URL + Password Change */}
+          <OnboardingChecklist
+            title="快速上手指南"
+            tasks={onboardingTasks}
+            onToggle={handleToggleOnboarding}
+            onTaskAction={handleOnboardingAction}
+          />
+        </div>
+
+        {/* Right column: Subscription URL (LiquidGlass) + Password Change */}
         <div className="space-y-6">
           <LiquidGlass
             variant="card"
             intensity="light"
             interactive={false}
-            className="!border-[var(--line)] !bg-[var(--paper-raised)]/85 !p-5 sm:!p-6"
+            className="!border-[var(--line)] !bg-[var(--surface)]/90 !p-6"
           >
             <div className="select-text space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">
@@ -448,7 +554,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
             </div>
           </LiquidGlass>
 
-          <section className="rounded-2xl border border-[var(--line)] bg-[var(--paper-raised)] p-5 sm:p-6">
+          <section className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-6 shadow-[var(--shadow)]">
             <div className="mb-4 flex items-center gap-2 border-b border-[var(--line)] pb-3.5">
               <UiIcon name="lock" size={16} className="text-[var(--accent)]" />
               <h2 className="text-base font-semibold text-[var(--ink)]">修改密码</h2>

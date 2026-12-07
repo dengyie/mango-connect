@@ -14,7 +14,8 @@ export type UiIconName =
   | "settings" | "users" | "bell" | "calendar" | "upload" | "send" | "star" | "info" | "credit-card"
   | "mic"
   | "download" | "home" | "shield" | "key" | "log-out" | "log-in" | "qr-code" | "menu"
-  | "activity" | "file-text" | "history" | "smartphone";
+  | "activity" | "file-text" | "history" | "smartphone"
+  | "list" | "layout-grid" | "check-square" | "book-open";
 
 const paths: Record<UiIconName, React.ReactNode> = {
   "alert-triangle": <><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /></>,
@@ -77,10 +78,16 @@ const paths: Record<UiIconName, React.ReactNode> = {
   activity: <path d="M3 12h4l3 8 4-16 3 8h4" />,
   "file-text": <><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z" /><path d="M9 9h1m-1 4h6m-6 4h6" /></>,
   history: <><path d="M12 8v4l2 2" /><path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" /></>,
-  smartphone: <><rect x="6" y="3" width="12" height="18" rx="2" /><path d="M11 4h2M12 17v.01" /></>
+  smartphone: <><rect x="6" y="3" width="12" height="18" rx="2" /><path d="M11 4h2M12 17v.01" /></>,
+  list: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M5 6v.01M5 12v.01M5 18v.01" /></>,
+  "layout-grid": <><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></>,
+  "check-square": <><path d="m9 11 3 3L20 6" /><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9" /></>,
+  "book-open": <><path d="M3 19a9 9 0 0 1 9 0 9 9 0 0 1 9 0" /><path d="M3 6a9 9 0 0 1 9 0 9 9 0 0 1 9 0" /><path d="M3 6v13M12 6v13M21 6v13" /></>
 };
 
 export interface UiIconProps extends React.SVGProps<SVGSVGElement> { name: UiIconName; size?: number | string; strokeWidth?: number; }
+export const isUiIconName = (value: unknown): value is UiIconName =>
+  typeof value === "string" && Object.prototype.hasOwnProperty.call(paths, value);
 export const UiIcon = React.forwardRef<SVGSVGElement, UiIconProps>(({ name, size = 20, strokeWidth = 1.8, ...props }, ref) => (
   <svg ref={ref} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden={props["aria-label"] ? undefined : true} {...props}>{paths[name]}</svg>
 ));
@@ -158,3 +165,7 @@ export const Activity = icon("activity");
 export const FileText = icon("file-text");
 export const History = icon("history");
 export const Smartphone = icon("smartphone");
+export const List = icon("list");
+export const LayoutGrid = icon("layout-grid");
+export const CheckSquare = icon("check-square");
+export const BookOpen = icon("book-open");

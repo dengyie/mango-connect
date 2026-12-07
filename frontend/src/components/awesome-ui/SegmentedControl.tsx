@@ -52,7 +52,7 @@ export const SegmentedControl: React.FC<SegmentedControlProps> = ({
         data-segmented-control={variant}
         role="radiogroup"
         aria-label={ariaLabel}
-        className={`inline-flex items-stretch border-b border-zinc-200 dark:border-zinc-700 ${className}`}
+        className={`inline-flex items-stretch border-b border-[var(--line)] ${className}`}
       >
         {options.map((option) => {
           const active = option.value === current;
@@ -67,20 +67,20 @@ export const SegmentedControl: React.FC<SegmentedControlProps> = ({
               {...option.buttonProps}
               disabled={disabled}
               onClick={() => !disabled && onChange?.(option.value)}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
                 active
-                  ? "border-indigo-600 text-zinc-900 dark:border-indigo-400 dark:text-zinc-100"
-                  : "border-transparent text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                  ? "border-[var(--accent)] font-semibold text-[var(--ink)]"
+                  : "border-transparent text-[var(--ink-2)] hover:text-[var(--ink)]"
               } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {option.icon && <UiIcon name={option.icon} size={14} />}
               {option.label}
               {option.badge !== undefined && (
                 <span
-                  className={`rounded-full px-1.5 py-px font-mono text-[10px] ${
+                  className={`font-mono-code rounded-full px-1.5 py-px text-[10px] ${
                     active
-                      ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
-                      : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
+                      ? "bg-[var(--accent-wash)] text-[var(--accent-ink)]"
+                      : "bg-[var(--surface-2)] text-[var(--ink-3)]"
                   }`}
                 >
                   {option.badge}
@@ -98,13 +98,13 @@ export const SegmentedControl: React.FC<SegmentedControlProps> = ({
       data-segmented-control={variant}
       role="radiogroup"
       aria-label={ariaLabel}
-      className={`relative inline-flex rounded-full bg-zinc-100 p-0.5 dark:bg-zinc-800 ${fullWidth ? "flex w-full" : ""} ${className}`}
+      className={`relative inline-flex rounded-full border border-[var(--line)] bg-[var(--surface-2)] p-0.5 ${fullWidth ? "flex w-full" : ""} ${className}`}
     >
       {segmentCount > 0 && (
         <span
           data-segment-thumb
           aria-hidden="true"
-          className="absolute inset-y-0.5 rounded-full bg-white shadow-sm transition-[left,width] duration-200 dark:bg-zinc-950"
+          className="absolute inset-y-0.5 rounded-full bg-[var(--surface)] shadow-xs transition-[left,width] duration-200"
           style={{
             left: `calc(${(activeIndex / segmentCount) * 100}% + 2px)`,
             width: `calc(${100 / segmentCount}% - 4px)`,
@@ -123,20 +123,20 @@ export const SegmentedControl: React.FC<SegmentedControlProps> = ({
             data-segment-active={active ? "true" : "false"}
             disabled={disabled}
             onClick={() => !disabled && onChange?.(option.value)}
-            className={`relative z-[1] flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${
+            className={`relative z-[1] flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
               active
-                ? "text-zinc-900 dark:text-zinc-100"
-                : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                ? "font-semibold text-[var(--ink)]"
+                : "text-[var(--ink-2)] hover:text-[var(--ink)]"
             } ${height} ${pad} ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
           >
             {option.icon && <UiIcon name={option.icon} size={14} />}
             {option.label}
             {option.badge !== undefined && (
               <span
-                className={`rounded-full px-1.5 py-px font-mono text-[10px] ${
+                className={`font-mono-code rounded-full px-1.5 py-px text-[10px] ${
                   active
-                    ? "bg-zinc-100 dark:bg-zinc-800"
-                    : "bg-white/70 dark:bg-zinc-700/50 text-zinc-500"
+                    ? "bg-[var(--accent-wash)] text-[var(--accent-ink)]"
+                    : "bg-[var(--surface)]/70 text-[var(--ink-3)]"
                 }`}
               >
                 {option.badge}

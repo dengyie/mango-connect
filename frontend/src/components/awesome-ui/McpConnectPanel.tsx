@@ -1,14 +1,15 @@
 // Source: awesome-ui v3.19.0 llms.txt #237
 import React from "react";
+import { UiIcon, isUiIconName, type UiIconName } from "./UiIcon";
 
 export interface McpClientTab {
   id: string;
   label: string;
-  /** Client logo emoji or short mark shown in the tab */
-  mark?: string;
+  /** Icon name or short mark shown in the tab */
+  mark?: UiIconName | string;
   /** Connection steps shown for this client */
   steps: string[];
-  /** Optional config snippet (JSON/YAML) rendered in a dark code block */
+  /** Optional config snippet rendered in a code block */
   snippet?: string;
 }
 
@@ -22,13 +23,11 @@ export interface McpConnectPanelProps {
 }
 
 /**
- * McpConnectPanel - MCP (Model Context Protocol) server connection guide:
- * per-client tabs (ChatGPT / Claude Desktop / Cursor), numbered setup steps
- * and a copyable config snippet block.
+ * McpConnectPanel - 客户端连接与配置指南面板：支持客户端标签切换、编号步骤与可复制配置片段。
  */
 export default function McpConnectPanel({
-  title = "Connection guide",
-  description = "Connect to the MCP server to access workspace data directly from your preferred AI assistant.",
+  title = "快速接入指南",
+  description = "选择对应的客户端类型，按步骤完成配置导入。",
   clients,
   onCopy,
   className = "",
@@ -46,50 +45,73 @@ export default function McpConnectPanel({
   if (!client) return null;
 
   return (
-    <div data-mcp-panel className={`rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
-      <p data-mcp-title className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">{title}</p>
-      <p data-mcp-description className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{description}</p>
+    <div
+      data-mcp-panel
+      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] ${className}`}
+    >
+      <p data-mcp-title className="text-sm font-semibold text-[var(--ink)]">
+        {title}
+      </p>
+      <p data-mcp-description className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">
+        {description}
+      </p>
 
-      <div data-mcp-tabs className="mt-3 flex gap-1 border-b border-zinc-200 dark:border-zinc-800">
+      <div data-mcp-tabs className="mt-4 flex flex-wrap gap-1 border-b border-[var(--line)]">
         {clients.map((c) => (
           <button
             key={c.id}
             type="button"
             data-mcp-tab={c.id}
             aria-selected={c.id === client.id}
-            onClick={() => { setActive(c.id); setCopied(false); }}
+            onClick={() => {
+              setActive(c.id);
+              setCopied(false);
+            }}
             className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${
               c.id === client.id
-                ? "border-teal-600 text-teal-700 dark:border-teal-400 dark:text-teal-300"
-                : "border-transparent text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200"
+                ? "border-[var(--accent)] text-[var(--accent-ink)]"
+                : "border-transparent text-[var(--ink-2)] hover:text-[var(--ink)]"
             }`}
           >
-            {c.mark && <span aria-hidden="true">{c.mark}</span>}
+            {c.mark &&
+              (isUiIconName(c.mark) ? (
+                <UiIcon name={c.mark} size={13} />
+              ) : (
+                <span aria-hidden="true">{c.mark}</span>
+              ))}
             {c.label}
           </button>
         ))}
       </div>
 
-      <ol data-mcp-steps className="mt-3 space-y-2">
+      <ol data-mcp-steps className="mt-4 space-y-2.5">
         {client.steps.map((step, i) => (
-          <li key={i} data-mcp-step className="flex items-start gap-2 text-xs text-zinc-600 dark:text-zinc-300">
-            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-teal-50 font-mono text-[10px] font-bold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">{i + 1}</span>
-            <span className="min-w-0">{step}</span>
+          <li key={i} data-mcp-step className="flex items-start gap-2.5 text-xs leading-relaxed text-[var(--ink-2)]">
+            <span className="font-mono-code tabular mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-wash)] text-[10px] font-bold text-[var(--accent-ink)]">
+              {i + 1}
+            </span>
+            <span className="min-w-0 text-[var(--ink)]">{step}</span>
           </li>
         ))}
       </ol>
 
       {client.snippet && (
-        <div data-mcp-snippet className="mt-3">
-          <div className="relative">
-            <pre className="overflow-x-auto rounded-lg bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed text-zinc-200"><code>{client.snippet}</code></pre>
+        <div data-mcp-snippet className="mt-4">
+          <div className="relative overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--sunken)]">
+            <pre className="font-mono-code overflow-x-auto p-3.5 pr-16 text-[11px] leading-relaxed text-[var(--ink)]">
+              <code>{client.snippet}</code>
+            </pre>
             <button
               type="button"
               data-mcp-copy
-              onClick={() => { setCopied(true); onCopy?.(client); }}
-              className="absolute right-2 top-2 rounded-md border border-zinc-700 bg-zinc-900/90 px-2 py-1 text-[10px] font-semibold text-zinc-300 hover:border-teal-500 hover:text-teal-300"
+              onClick={() => {
+                setCopied(true);
+                onCopy?.(client);
+              }}
+              className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-lg border border-[var(--line-2)] bg-[var(--surface)] px-2.5 py-1 text-[10px] font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent-ink)]"
             >
-              {copied ? "Copied!" : "Copy"}
+              <UiIcon name={copied ? "check" : "copy"} size={11} />
+              <span>{copied ? "已复制" : "复制"}</span>
             </button>
           </div>
         </div>
