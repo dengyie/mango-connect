@@ -6,6 +6,8 @@ import userEvent from "@testing-library/user-event";
 import App from "../App";
 import { AppShell } from "../layout/AppShell";
 import { QrImportCard } from "../components/QrImportCard";
+import { ATLAS_COUNTRY_IDS, ATLAS_HEIGHT, ATLAS_WIDTH, decodeWorldAtlas } from "../components/globe/worldAtlasData";
+import { buildClashRoutingArcs, partitionLandingRegions, projectLatLon } from "../components/globe/clashGeo";
 import type { PageBootstrap, QrTarget } from "../types/bootstrap";
 
 const SAMPLE_SVG =
@@ -96,13 +98,16 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       await user.click(docsCta);
       expect(assignSpy).toHaveBeenCalledWith("/docs");
 
-      // Region matrix & client ecosystem
+      // Region matrix, Interactive Clash Globe & client ecosystem
       const regionsSection = document.getElementById("regions") as HTMLElement;
       expect(regionsSection).toBeInTheDocument();
       expect(within(regionsSection).getByText("覆盖地区与节点分布矩阵")).toBeInTheDocument();
-      expect(within(regionsSection).getByText("香港")).toBeInTheDocument();
-      expect(within(regionsSection).getByText("日本")).toBeInTheDocument();
-      expect(within(regionsSection).getByText("新加坡")).toBeInTheDocument();
+      expect(within(regionsSection).getByText("全球节点拓扑地球")).toBeInTheDocument();
+      expect(regionsSection.querySelector("[data-globe-section]")).toBeInTheDocument();
+      expect(regionsSection.querySelector("[data-clash-globe]")).toBeInTheDocument();
+      expect(within(regionsSection).getAllByText("香港").length).toBeGreaterThanOrEqual(1);
+      expect(within(regionsSection).getAllByText("日本").length).toBeGreaterThanOrEqual(1);
+      expect(within(regionsSection).getAllByText("新加坡").length).toBeGreaterThanOrEqual(1);
 
       const logoCloud = document.querySelector("[data-logocloud]") as HTMLElement;
       expect(logoCloud).toBeInTheDocument();
@@ -175,6 +180,98 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
 
       await user.click(primaryCta);
       expect(assignSpy).toHaveBeenCalledWith("/dashboard");
+    });
+
+    it("renders ClashNodeGlobe with atlas/routing math, syncs region selection with matrix cards, and preserves anon guard", async () => {
+      const user = userEvent.setup();
+
+      // 1. World atlas & geo engine unit invariants
+      const atlas = decodeWorldAtlas();
+      expect(atlas.length).toBe(ATLAS_WIDTH * ATLAS_HEIGHT);
+      expect(atlas.includes(0)).toBe(true);
+      expect(atlas.includes(1)).toBe(true);
+      expect(atlas.includes(ATLAS_COUNTRY_IDS.US)).toBe(true);
+      expect(atlas.includes(ATLAS_COUNTRY_IDS.JP)).toBe(true);
+      expect(atlas.includes(ATLAS_COUNTRY_IDS.CN)).toBe(true);
+
+      const partitioned = partitionLandingRegions(
+        [
+          { region: "香港", count: 19 },
+          { region: "美国", count: 26 },
+          { region: "专用线路", count: 1 },
+          { region: "其他", count: 41 },
+        ],
+        87
+      );
+      expect(partitioned.mapped.map((r) => r.region)).toEqual(["香港", "美国"]);
+      expect(partitioned.unmapped.map((r) => r.region)).toEqual(["专用线路", "其他"]);
+      expect(partitioned.mappedNodeCount + partitioned.unmappedNodeCount).toBe(87);
+      const arcs = buildClashRoutingArcs(partitioned.mapped);
+      expect(arcs.length).toBe(1);
+      expect(arcs[0].from.region).toBe("香港");
+      expect(arcs[0].to.region).toBe("美国");
+
+      const front = projectLatLon(114.17, 22.32, 114.17, 22.32);
+      const back = projectLatLon(-65.83, -22.32, 114.17, 22.32);
+      expect(front.visible).toBe(true);
+      expect(back.visible).toBe(false);
+
+      // 2. Interactive ClashGlobeSection on anon LandingPage
+      render(
+        <App
+          bootstrap={{
+            page: "landing",
+            role: "anon",
+            logoutCsrf: "",
+            nodeCount: 87,
+            regions: [
+              { region: "其他", count: 41 },
+              { region: "美国", count: 26 },
+              { region: "香港", count: 19 },
+              { region: "专用线路", count: 1 },
+            ],
+            clients: ["Clash / Mihomo", "Sing-Box"],
+            formatCount: 5,
+          }}
+        />
+      );
+
+      const globeSection = document.querySelector("[data-globe-section]") as HTMLElement;
+      expect(globeSection).toBeInTheDocument();
+      expect(document.querySelector("[data-clash-globe]")).toBeInTheDocument();
+      expect(within(globeSection).getByText("专用线路 · 1")).toBeInTheDocument();
+      expect(within(globeSection).getByText("其他 · 41")).toBeInTheDocument();
+
+      // Switch region via pill button
+      const hkBtn = globeSection.querySelector('[data-globe-region-btn="香港"]') as HTMLButtonElement;
+      await user.click(hkBtn);
+      expect(hkBtn).toHaveAttribute("aria-pressed", "true");
+      const inspector = globeSection.querySelector("[data-globe-inspector]") as HTMLElement;
+      expect(inspector).toHaveTextContent("香港");
+      expect(inspector).toHaveTextContent("19 个可用节点");
+      expect(within(inspector).getByRole("link", { name: "登录查看实时延迟" })).toHaveAttribute(
+        "href",
+        "/login"
+      );
+
+      // Click 欧美节点 focus preset
+      await user.click(within(globeSection).getByRole("radio", { name: "欧美节点" }));
+      expect(globeSection.querySelector('[data-globe-region-btn="美国"]')).toBeInTheDocument();
+      expect(globeSection.querySelector('[data-globe-region-btn="香港"]')).not.toBeInTheDocument();
+
+      // Click back to 全部地区, pause spin & toggle arcs
+      await user.click(within(globeSection).getByRole("radio", { name: "全部地区" }));
+      const pauseBtn = screen.getByRole("button", { name: "暂停自转" });
+      await user.click(pauseBtn);
+      expect(screen.getByRole("button", { name: "继续自转" })).toHaveAttribute("aria-pressed", "true");
+      const arcsBtn = screen.getByRole("button", { name: "隐藏路由连线" });
+      await user.click(arcsBtn);
+      expect(screen.getByRole("button", { name: "显示路由连线" })).toHaveAttribute("aria-pressed", "false");
+
+      // Strict anon isolation preserved inside globe section
+      expect(document.querySelectorAll('a[href="/clients"]').length).toBe(0);
+      expect(screen.queryByText("进入用户中心")).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/mango-share/i);
     });
   });
 

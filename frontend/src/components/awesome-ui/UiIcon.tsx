@@ -15,7 +15,7 @@ export type UiIconName =
   | "mic"
   | "download" | "home" | "shield" | "key" | "log-out" | "log-in" | "qr-code" | "menu"
   | "activity" | "file-text" | "history" | "smartphone"
-  | "list" | "layout-grid" | "check-square" | "book-open";
+  | "list" | "layout-grid" | "check-square" | "book-open" | "play" | "pause";
 
 const paths: Record<UiIconName, React.ReactNode> = {
   "alert-triangle": <><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /></>,
@@ -82,7 +82,9 @@ const paths: Record<UiIconName, React.ReactNode> = {
   list: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M5 6v.01M5 12v.01M5 18v.01" /></>,
   "layout-grid": <><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></>,
   "check-square": <><path d="m9 11 3 3L20 6" /><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9" /></>,
-  "book-open": <><path d="M3 19a9 9 0 0 1 9 0 9 9 0 0 1 9 0" /><path d="M3 6a9 9 0 0 1 9 0 9 9 0 0 1 9 0" /><path d="M3 6v13M12 6v13M21 6v13" /></>
+  "book-open": <><path d="M3 19a9 9 0 0 1 9 0 9 9 0 0 1 9 0" /><path d="M3 6a9 9 0 0 1 9 0 9 9 0 0 1 9 0" /><path d="M3 6v13M12 6v13M21 6v13" /></>,
+  play: <path d="M7 4v16l13-8L7 4Z" />,
+  pause: <><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></>
 };
 
 export interface UiIconProps extends React.SVGProps<SVGSVGElement> { name: UiIconName; size?: number | string; strokeWidth?: number; }

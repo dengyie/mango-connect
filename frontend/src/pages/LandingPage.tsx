@@ -1,5 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
 import { PublicShell } from "../layout/PublicShell";
+import { ClashGlobeSection } from "../components/globe/ClashGlobeSection";
+import { resolveClashGeo } from "../components/globe/clashGeo";
 import { LiquidGlass } from "../components/awesome-ui/LiquidGlass";
 import { StatsBand } from "../components/awesome-ui/StatsBand";
 import { AnimatedCounter } from "../components/awesome-ui/AnimatedCounter";
@@ -26,6 +28,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
   const regionCount = data.regions.length;
   const clientCount = data.clients.length;
   const totalNodes = Math.max(data.nodeCount, 0);
+  const [selectedRegion, setSelectedRegion] = useState<string | null>(() => {
+    const firstMapped = data.regions.find((item) => resolveClashGeo(item.region, item.flag) !== null);
+    return firstMapped?.region ?? null;
+  });
 
   const onboardingSteps: StepperStep[] = [
     {
@@ -351,8 +357,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
           />
         </section>
 
-        {/* Region Matrix Section (3D Tilted SpotlightGlareCard Grid) */}
-        <section id="regions" className="mc-section-lazy scroll-mt-20 space-y-4">
+        {/* Region Matrix Section (Interactive 3D Globe + Tilted SpotlightGlareCard Grid) */}
+        <section id="regions" className="scroll-mt-20 space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-serif-display text-xl font-semibold tracking-tight text-[var(--ink)] sm:text-2xl">
@@ -370,18 +376,35 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
             />
           </div>
 
+          <ClashGlobeSection
+            regions={data.regions}
+            totalNodes={data.nodeCount}
+            authed={authed}
+            selectedRegion={selectedRegion}
+            onSelectRegion={(region) => setSelectedRegion(region)}
+          />
+
           {regionCount > 0 ? (
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
               {data.regions.map((item) => {
                 const sharePct =
                   totalNodes > 0 ? Math.min(100, Math.round((item.count / totalNodes) * 100)) : 0;
+                const isMapped = resolveClashGeo(item.region, item.flag) !== null;
+                const isSelected = selectedRegion === item.region;
                 return (
                   <SpotlightGlareCard
                     key={item.region}
                     enableTilt
                     maxTilt={5}
                     glareOpacity={0.22}
-                    className="!rounded-2xl"
+                    onClick={isMapped ? () => setSelectedRegion(item.region) : undefined}
+                    className={`!rounded-2xl ${
+                      isMapped ? "cursor-pointer" : ""
+                    } ${
+                      isSelected
+                        ? "!border-[var(--accent)] ring-1 ring-[var(--accent)]/40"
+                        : ""
+                    }`}
                   >
                     <div className="select-text flex h-full flex-col justify-between gap-3 p-5">
                       <div className="flex items-start justify-between gap-2">
