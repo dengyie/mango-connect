@@ -53,7 +53,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   subtitle,
   avatarUrl,
   initials,
-  coverClass = "from-[#c2410c]/18 via-[#ea6830]/12 to-[#f59e0b]/10",
+  coverClass = "from-orange-700/15 via-orange-500/10 to-amber-500/10",
   badges,
   stats = [],
   actions,

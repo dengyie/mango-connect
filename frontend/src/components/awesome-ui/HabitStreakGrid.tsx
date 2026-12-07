@@ -26,10 +26,10 @@ export interface HabitStreakGridProps {
 
 const LEVEL_CLASS = [
   "bg-[var(--surface-2)]",
-  "bg-[#fed7aa] dark:bg-[#431407]",
-  "bg-[#fb923c] dark:bg-[#9a3412]",
-  "bg-[#ea580c] dark:bg-[#ea580c]",
-  "bg-[#9a3412] dark:bg-[#fb923c]",
+  "bg-orange-200 dark:bg-orange-950",
+  "bg-orange-400 dark:bg-orange-800",
+  "bg-orange-600 dark:bg-orange-600",
+  "bg-orange-800 dark:bg-orange-400",
 ];
 
 const clampLevel = (level: number): number =>

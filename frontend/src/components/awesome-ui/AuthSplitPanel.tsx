@@ -31,7 +31,7 @@ export default function AuthSplitPanel({
     <div
       data-auth-media
       className={`relative hidden md:flex flex-col items-center justify-center overflow-hidden ${
-        isCover ? "bg-[#111214]" : "bg-[var(--surface-2)]"
+        isCover ? "bg-stone-950" : "bg-[var(--surface-2)]"
       }`}
     >
       {media}
