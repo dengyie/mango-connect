@@ -18,33 +18,47 @@ export interface SpendTrendChartProps {
   /** deterministic max, otherwise derived from data */
   maxY?: number;
   yTicks?: number;
+  /** optional cap on displayed points; omit to render all provided points */
+  maxPoints?: number;
   emptyText?: string;
   onGranularityChange?: (granularity: string) => void;
   className?: string;
 }
 
 export default function SpendTrendChart({
-  headline = "每日趋势",
+  headline = "趋势分布",
   unit = "",
   unitSuffix = "",
-  granularities = ["按日", "按周"],
+  granularities,
   defaultGranularity,
   points = {},
   maxY,
   yTicks = 4,
+  maxPoints,
   emptyText = "暂无记录",
   onGranularityChange,
   className = "",
 }: SpendTrendChartProps) {
-  const granularitiesList = granularities.length ? granularities : ["按日"];
+  const derivedGranularities = React.useMemo(() => {
+    if (granularities && granularities.length > 0) return granularities;
+    const keys = Object.keys(points);
+    return keys.length > 0 ? keys : ["按日"];
+  }, [granularities, points]);
+
   const [granularity, setGranularity] = useState(
-    defaultGranularity && granularitiesList.includes(defaultGranularity)
+    defaultGranularity && derivedGranularities.includes(defaultGranularity)
       ? defaultGranularity
-      : granularitiesList[0]
+      : derivedGranularities[0]
   );
 
-  const activeKey = granularitiesList.includes(granularity) ? granularity : granularitiesList[0];
-  const data = points[activeKey] ?? [];
+  const activeKey = derivedGranularities.includes(granularity)
+    ? granularity
+    : derivedGranularities[0];
+  const rawData = points[activeKey] ?? [];
+  const data =
+    typeof maxPoints === "number" && maxPoints > 0 && rawData.length > maxPoints
+      ? rawData.slice(-maxPoints)
+      : rawData;
   const total = data.reduce((acc, p) => acc + p.value, 0);
   const rawMax = maxY ?? Math.max(...data.map((p) => p.value), 0);
   const max = rawMax > 0 ? rawMax : 1;
@@ -57,7 +71,7 @@ export default function SpendTrendChart({
   const ticks = Array.from({ length: yTicks + 1 }, (_, i) => (max / yTicks) * (yTicks - i));
 
   const switchGranularity = (next: string) => {
-    if (next === activeKey || !granularitiesList.includes(next)) return;
+    if (next === activeKey || !derivedGranularities.includes(next)) return;
     setGranularity(next);
     onGranularityChange?.(next);
   };
@@ -78,14 +92,14 @@ export default function SpendTrendChart({
         <p data-spend-trend-title className="text-sm font-semibold text-[var(--ink)]">
           {headline}
         </p>
-        {granularitiesList.length > 1 && (
+        {derivedGranularities.length > 1 && (
           <div
             data-spend-trend-granularity
             role="tablist"
             aria-label="统计粒度"
             className="flex items-center rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5"
           >
-            {granularitiesList.map((g) => (
+            {derivedGranularities.map((g) => (
               <button
                 key={g}
                 type="button"
@@ -149,7 +163,7 @@ export default function SpendTrendChart({
           {data.map((p, i) => {
             const n = data.length;
             const slot = plotW / n;
-            const bw = Math.min(slot * 0.5, 7);
+            const bw = Math.min(Math.max(slot * 0.62, 0.35), 7.5);
             const x = padLeft + slot * i + (slot - bw) / 2;
             const h = Math.max((p.value / max) * (height - padBottom - 16), p.value > 0 ? 3 : 0);
             const y = height - padBottom - h;
@@ -161,7 +175,7 @@ export default function SpendTrendChart({
                 y={y}
                 width={bw}
                 height={h}
-                rx={1.5}
+                rx={Math.min(1.5, bw / 2)}
                 fill="var(--accent)"
                 opacity={p.value > 0 ? 0.9 : 0.2}
               >
@@ -169,18 +183,13 @@ export default function SpendTrendChart({
               </rect>
             );
           })}
-          {data.length === 0 ? (
-            <text
-              x={padLeft + plotW / 2}
-              y={height / 2}
-              textAnchor="middle"
-              fontSize="10"
-              fill="var(--ink-3)"
-            >
-              {emptyText}
-            </text>
-          ) : null}
         </svg>
+
+        {data.length === 0 ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-[var(--ink-3)]">
+            {emptyText}
+          </div>
+        ) : null}
 
         {/* y/x tick labels as HTML overlay so preserveAspectRatio never stretches text */}
         <div className="pointer-events-none absolute inset-0">
@@ -198,7 +207,9 @@ export default function SpendTrendChart({
           })}
           {data.map((p, i) => {
             const n = data.length;
-            const showLabel = n <= 10 || i === 0 || i === n - 1 || i % Math.ceil(n / 7) === 0;
+            const step = Math.max(1, Math.ceil(n / 6));
+            const isNearEnd = i !== n - 1 && n - 1 - i < Math.max(1, Math.floor(step / 2));
+            const showLabel = n <= 8 || i === 0 || i === n - 1 || (i % step === 0 && !isNearEnd);
             if (!showLabel) return null;
             const slot = plotW / n;
             const midX = padLeft + slot * i + slot / 2;

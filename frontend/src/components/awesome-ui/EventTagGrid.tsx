@@ -21,6 +21,7 @@ export interface EventTagGridProps {
   scopes?: string[];
   activeScope?: string;
   groups?: EventTagGroup[];
+  emptyText?: string;
   className?: string;
   onTagClick?: (tag: EventTag, group: EventTagGroup) => void;
   onScopeChange?: (scope: string) => void;
@@ -31,6 +32,7 @@ export default function EventTagGrid({
   scopes = [],
   activeScope,
   groups = [],
+  emptyText = "暂无标签数据",
   className = "",
   onTagClick,
   onScopeChange,
@@ -83,42 +85,56 @@ export default function EventTagGrid({
 
       <div
         data-tag-grid-body
-        className="grid grid-cols-1 gap-x-8 gap-y-4 px-4 py-4 md:grid-cols-2"
+        className="grid grid-cols-1 gap-x-8 gap-y-5 px-4 py-4 md:grid-cols-2"
       >
-        {groups.map((group) => (
-          <dl key={group.id} data-tag-group={group.id} className="flex flex-col gap-2">
-            {group.tags.map((tag) => (
-              <div
-                key={tag.key}
-                data-tag-row
-                className="grid grid-cols-[8.5rem_1fr] items-baseline gap-2 text-xs"
-              >
-                <dt
-                  data-tag-key
-                  className="font-mono-code truncate text-[11px] text-[var(--ink-3)]"
-                  title={tag.key}
+        {groups.length === 0 ? (
+          <p className="col-span-full py-4 text-center text-xs text-[var(--ink-3)]">{emptyText}</p>
+        ) : (
+          groups.map((group) => (
+            <div key={group.id} data-tag-group={group.id} className="space-y-2">
+              {group.title ? (
+                <h4
+                  data-tag-group-title={group.id}
+                  className="border-b border-[var(--line)] pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-3)]"
                 >
-                  {tag.key}
-                </dt>
-                <dd className="min-w-0">
-                  <button
-                    type="button"
-                    data-tag-value={tag.value}
-                    onClick={() => onTagClick?.(tag, group)}
-                    className={`block max-w-full truncate rounded-md px-1.5 py-0.5 text-left transition-colors ${
-                      tag.link
-                        ? "bg-[var(--accent-wash)]/70 font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-wash)]"
-                        : "text-[var(--ink)] hover:bg-[var(--surface-2)]"
-                    }`}
-                    title={tag.value}
+                  {group.title}
+                </h4>
+              ) : null}
+              <dl className="flex flex-col gap-2">
+                {group.tags.map((tag) => (
+                  <div
+                    key={tag.key}
+                    data-tag-row
+                    className="grid grid-cols-[minmax(6rem,8.5rem)_1fr] items-baseline gap-2 text-xs"
                   >
-                    {tag.value}
-                  </button>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        ))}
+                    <dt
+                      data-tag-key
+                      className="font-mono-code truncate text-[11px] text-[var(--ink-3)]"
+                      title={tag.key}
+                    >
+                      {tag.key}
+                    </dt>
+                    <dd className="min-w-0">
+                      <button
+                        type="button"
+                        data-tag-value={tag.value}
+                        onClick={() => onTagClick?.(tag, group)}
+                        className={`block max-w-full truncate rounded-md px-1.5 py-0.5 text-left transition-colors ${
+                          tag.link
+                            ? "bg-[var(--accent-wash)]/70 font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-wash)]"
+                            : "text-[var(--ink)] hover:bg-[var(--surface-2)]"
+                        }`}
+                        title={tag.value}
+                      >
+                        {tag.value}
+                      </button>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

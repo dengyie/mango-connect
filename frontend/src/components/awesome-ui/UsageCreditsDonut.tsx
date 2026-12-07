@@ -13,14 +13,25 @@ export interface UsageCreditsDonutProps {
   unit?: string;
   /** summary line under the title */
   total?: number;
+  /** optional caller-controlled center metric override when idle */
+  centerLabel?: string;
+  centerValue?: string;
   slices?: CreditSlice[];
   /** dropdown options */
   ranges?: string[];
   defaultRange?: string;
+  onRangeChange?: (range: string) => void;
   className?: string;
 }
 
-const PALETTE = ["#c2410c", "#15803d", "#d97706", "#be123c", "#9a3412", "#78716c"];
+const PALETTE = [
+  "var(--accent)",
+  "var(--ok)",
+  "var(--warn)",
+  "var(--bad)",
+  "var(--accent-ink)",
+  "var(--ink-3)",
+];
 
 const polar = (cx: number, cy: number, r: number, deg: number) => {
   const rad = ((deg - 90) * Math.PI) / 180;
@@ -46,9 +57,12 @@ export default function UsageCreditsDonut({
   title = "用量分布",
   unit = "GiB",
   total,
+  centerLabel,
+  centerValue,
   slices = [],
   ranges = [],
   defaultRange,
+  onRangeChange,
   className = "",
 }: UsageCreditsDonutProps) {
   const [range, setRange] = useState(defaultRange ?? ranges[0] ?? "");
@@ -72,16 +86,14 @@ export default function UsageCreditsDonut({
   });
 
   const activeSlice = active ? colored.find((s) => s.id === active) : undefined;
-  const centerPct = activeSlice
+  const centerMain = activeSlice
     ? sum > 0
       ? `${((activeSlice.value / sum) * 100).toFixed(0)}%`
       : "0%"
-    : sum > 0 && arcs[0]
-      ? `${((arcs[0].value / sum) * 100).toFixed(0)}%`
-      : "0%";
+    : centerValue ?? (sum > 0 ? `${sum.toFixed(1)}` : "0");
   const centerSub = activeSlice
     ? `${activeSlice.value} ${unit}`
-    : `${sum.toFixed(1)} ${unit}`;
+    : centerLabel ?? `总计 ${unit}`;
 
   return (
     <div
@@ -96,7 +108,10 @@ export default function UsageCreditsDonut({
           <select
             data-usage-donut-range
             value={range}
-            onChange={(e) => setRange(e.target.value)}
+            onChange={(e) => {
+              setRange(e.target.value);
+              onRangeChange?.(e.target.value);
+            }}
             className="rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1 text-[11px] text-[var(--ink-2)]"
           >
             {ranges.map((r) => (
@@ -148,7 +163,7 @@ export default function UsageCreditsDonut({
             textAnchor="middle"
             className="tabular fill-[var(--ink)] text-base font-bold"
           >
-            {centerPct}
+            {centerMain}
           </text>
           <text
             x={cx}

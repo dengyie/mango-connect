@@ -23,23 +23,17 @@ export interface BentoFeatureGridProps {
   onTileClick?: (tile: BentoTile) => void;
 }
 
-const DEFAULT_TILES: BentoTile[] = [
-  { id: "t1", title: "极速下发", description: "受邀账号直接生成独立订阅与扫码导入。", icon: "zap", span: 2 },
-  { id: "t2", title: "多端格式", description: "同时兼容 Mihomo、Stash、Shadowrocket 与 sing-box。", icon: "layers", span: 1 },
-  { id: "t3", title: "实时探活", description: "节点池延迟与可用性透明可见。", icon: "activity", span: 1 },
-  { id: "t4", title: "用量透明", description: "按日与按节点追踪上下行流量明细。", icon: "sparkles", span: 2 },
-];
-
 const SPAN_CLASS: Record<number, string> = { 2: "sm:col-span-2", 3: "sm:col-span-3" };
 
 export const BentoFeatureGrid: React.FC<BentoFeatureGridProps> = ({
-  title = "核心能力",
-  description = "专注稳定、克制与全平台开箱即用的受邀订阅控制台。",
-  tiles = DEFAULT_TILES,
+  title,
+  description,
+  tiles = [],
   className = "",
   onTileClick,
 }) => {
   const list = Array.isArray(tiles) ? tiles : [];
+  if (list.length === 0) return null;
 
   return (
     <div

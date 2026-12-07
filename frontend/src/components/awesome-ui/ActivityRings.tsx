@@ -11,6 +11,10 @@ export interface ActivityRing {
   /** Unit printed after the numbers, e.g. "GiB" / "天" / "个". */
   unit?: string;
   tone?: RingTone;
+  /** When true, represents an unbounded/unlimited metric (no fixed denominator). */
+  unlimited?: boolean;
+  /** Optional custom status badge text replacing percentage. */
+  statusLabel?: string;
 }
 
 export interface ActivityRingsProps {
@@ -24,10 +28,12 @@ export interface ActivityRingsProps {
   legend?: boolean;
   /** Optional caption under the legend. */
   caption?: string;
+  /** Optional custom track className for ring background circles. */
+  trackClassName?: string;
   className?: string;
 }
 
-const DEFAULT_RING_COLORS = ["var(--accent)", "var(--ok)", "var(--warn)", "var(--bad)"];
+const RING_PALETTE = ["var(--accent)", "var(--ok)", "var(--warn)", "var(--bad)"];
 
 const TONES: Record<RingTone, string> = {
   accent: "var(--accent)",
@@ -39,7 +45,7 @@ const TONES: Record<RingTone, string> = {
   violet: "var(--accent)",
 };
 
-const fmt = (n: number): string => (Number.isFinite(n) ? n.toLocaleString("en-US") : "0");
+const fmt = (n: number): string => (Number.isFinite(n) ? n.toLocaleString("zh-CN") : "0");
 
 export const ActivityRings: React.FC<ActivityRingsProps> = ({
   rings,
@@ -48,6 +54,7 @@ export const ActivityRings: React.FC<ActivityRingsProps> = ({
   gap = 4,
   legend = true,
   caption,
+  trackClassName = "stroke-[var(--surface-2)]",
   className = "",
 }) => {
   const list = rings.slice(0, 4);
@@ -66,26 +73,36 @@ export const ActivityRings: React.FC<ActivityRingsProps> = ({
         height={size}
         viewBox={`0 0 ${size} ${size}`}
         role="img"
-        aria-label={list.map((ring) => `${ring.label} ${fmt(ring.value)} / ${fmt(ring.goal)}`).join("，")}
+        aria-label={list
+          .map((ring) =>
+            ring.unlimited
+              ? `${ring.label} ${fmt(ring.value)}${ring.unit ? ` ${ring.unit}` : ""} (不限量)`
+              : `${ring.label} ${fmt(ring.value)} / ${fmt(ring.goal)}`
+          )
+          .join("，")}
         className="shrink-0"
       >
         {list.map((ring, index) => {
-          const radius = center - strokeWidth / 2 - index * ringStep;
+          const radius = Math.max(4, center - strokeWidth / 2 - index * ringStep);
           const circumference = 2 * Math.PI * radius;
           const goal = ring.goal > 0 ? ring.goal : 1;
-          const ratio = Math.max(0, Math.min(1, ring.value / goal));
+          const ratio = ring.unlimited ? 1 : Math.max(0, Math.min(1, ring.value / goal));
           const color = ring.tone
-            ? TONES[ring.tone] ?? DEFAULT_RING_COLORS[index % DEFAULT_RING_COLORS.length]
-            : DEFAULT_RING_COLORS[index % DEFAULT_RING_COLORS.length];
+            ? TONES[ring.tone] ?? RING_PALETTE[index % RING_PALETTE.length]
+            : RING_PALETTE[index % RING_PALETTE.length];
           return (
-            <g key={ring.id} data-ring-id={ring.id} data-ring-ratio={ratio.toFixed(3)}>
+            <g
+              key={ring.id}
+              data-ring-id={ring.id}
+              data-ring-ratio={ring.unlimited ? "unlimited" : ratio.toFixed(3)}
+            >
               <circle
                 cx={center}
                 cy={center}
                 r={radius}
                 fill="none"
                 strokeWidth={strokeWidth}
-                className="stroke-[var(--surface-2)]"
+                className={trackClassName}
               />
               <circle
                 cx={center}
@@ -95,8 +112,9 @@ export const ActivityRings: React.FC<ActivityRingsProps> = ({
                 stroke={color}
                 strokeWidth={strokeWidth}
                 strokeLinecap="round"
-                strokeDasharray={`${circumference} ${circumference}`}
-                strokeDashoffset={circumference * (1 - ratio)}
+                strokeDasharray={ring.unlimited ? `${circumference * 0.72} ${circumference * 0.28}` : `${circumference} ${circumference}`}
+                strokeDashoffset={ring.unlimited ? 0 : circumference * (1 - ratio)}
+                strokeOpacity={ring.unlimited ? 0.75 : 1}
                 transform={`rotate(-90 ${center} ${center})`}
               />
             </g>
@@ -110,9 +128,10 @@ export const ActivityRings: React.FC<ActivityRingsProps> = ({
             const goal = ring.goal > 0 ? ring.goal : 1;
             const pct = Math.min(999, Math.round((ring.value / goal) * 100));
             const color = ring.tone
-              ? TONES[ring.tone] ?? DEFAULT_RING_COLORS[index % DEFAULT_RING_COLORS.length]
-              : DEFAULT_RING_COLORS[index % DEFAULT_RING_COLORS.length];
-            const done = pct >= 100;
+              ? TONES[ring.tone] ?? RING_PALETTE[index % RING_PALETTE.length]
+              : RING_PALETTE[index % RING_PALETTE.length];
+            const done = !ring.unlimited && pct >= 100;
+            const badgeText = ring.statusLabel ?? (ring.unlimited ? "不限量" : `${pct}%`);
             return (
               <div key={ring.id} data-ring-legend={ring.id} className="flex items-center justify-between gap-3">
                 <span className="flex min-w-0 items-center gap-2">
@@ -125,18 +144,24 @@ export const ActivityRings: React.FC<ActivityRingsProps> = ({
                 </span>
                 <span className="flex shrink-0 items-baseline gap-1.5">
                   <span className="tabular text-xs font-semibold text-[var(--ink)]">{fmt(ring.value)}</span>
-                  <span className="tabular text-[11px] text-[var(--ink-3)]">
-                    / {fmt(ring.goal)}
-                    {ring.unit ? ` ${ring.unit}` : ""}
-                  </span>
+                  {ring.unlimited ? (
+                    ring.unit ? <span className="tabular text-[11px] text-[var(--ink-3)]">{ring.unit}</span> : null
+                  ) : (
+                    <span className="tabular text-[11px] text-[var(--ink-3)]">
+                      / {fmt(ring.goal)}
+                      {ring.unit ? ` ${ring.unit}` : ""}
+                    </span>
+                  )}
                   <span
                     className={`tabular rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                      done
+                      ring.unlimited
                         ? "bg-[var(--ok-wash)] text-[var(--ok)]"
-                        : "bg-[var(--surface-2)] text-[var(--ink-2)]"
+                        : done
+                          ? "bg-[var(--ok-wash)] text-[var(--ok)]"
+                          : "bg-[var(--surface-2)] text-[var(--ink-2)]"
                     }`}
                   >
-                    {pct}%
+                    {badgeText}
                   </span>
                 </span>
               </div>

@@ -15,7 +15,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ data }) => {
   const brandTitle = data.brandName || "mango-connect";
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-[var(--paper)] p-4 text-[var(--ink)] sm:p-6">
+    <div className="relative flex min-h-dvh items-center justify-center bg-[var(--paper)] px-4 py-6 text-[var(--ink)] sm:p-6">
       <FluidContourBackdrop
         className="mc-backdrop pointer-events-none opacity-20 dark:opacity-15"
         speed={0.014}
@@ -35,11 +35,39 @@ export const LoginPage: React.FC<LoginPageProps> = ({ data }) => {
               interactive
             />
           }
-          className="min-h-[540px]"
+          className="!min-h-[calc(100dvh-10rem)] md:!min-h-[540px]"
         >
-          <div className="space-y-6">
+          <div className="space-y-5 sm:space-y-6">
+            {/* Compact atmospheric banner on mobile viewports where split media panel collapses */}
+            <div className="relative overflow-hidden rounded-xl border border-stone-800 bg-stone-950 px-4 py-3 text-stone-100 md:hidden">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-r from-amber-500/15 via-transparent to-orange-500/10"
+              />
+              <div className="relative flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <img
+                    src="/brand/mango-connect-mark.png"
+                    alt=""
+                    width={28}
+                    height={28}
+                    className="h-7 w-7 shrink-0 object-contain"
+                  />
+                  <div>
+                    <p className="font-serif-display text-sm font-semibold tracking-tight text-stone-50">
+                      {brandTitle}
+                    </p>
+                    <p className="text-[11px] text-amber-200/90">
+                      受邀访问 · 私有节点分发控制台
+                    </p>
+                  </div>
+                </div>
+                <UiIcon name="sparkles" size={14} className="shrink-0 text-amber-400" />
+              </div>
+            </div>
+
             <div className="space-y-2">
-              <div className="flex items-center gap-3">
+              <div className="hidden items-center gap-3 md:flex">
                 <img
                   src="/brand/mango-connect-mark.png"
                   alt=""

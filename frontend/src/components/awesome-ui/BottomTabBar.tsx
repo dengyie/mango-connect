@@ -22,24 +22,17 @@ export interface BottomTabBarProps {
   onChange?: (id: string) => void;
 }
 
-const DEFAULT_TABS: BottomTab[] = [
-  { id: "home", label: "Home", icon: "⌂" },
-  { id: "search", label: "Search", icon: "⌕", badge: 3 },
-  { id: "create", label: "Create", icon: "+" },
-  { id: "inbox", label: "Inbox", icon: "✉", badge: 12 },
-  { id: "profile", label: "Profile", icon: "◉" },
-];
-
 export const BottomTabBar: React.FC<BottomTabBarProps> = ({
-  tabs = DEFAULT_TABS,
+  tabs = [],
   active: activeProp,
-  label = "Primary navigation",
+  label = "底部导航",
   className = "",
   onChange,
 }) => {
   const list = Array.isArray(tabs) ? tabs : [];
-  const [internalActive, setInternalActive] = useState(activeProp || list[0]?.id || "home");
+  const [internalActive, setInternalActive] = useState(activeProp || list[0]?.id || "");
   const active = activeProp ?? internalActive;
+  if (list.length === 0) return null;
 
   return (
     <nav data-bottomtab-bar aria-label={label} className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-lift)] ${className}`}>

@@ -37,6 +37,12 @@ export default function McpConnectPanel({
   const client = clients.find((c) => c.id === active) ?? clients[0];
 
   React.useEffect(() => {
+    if (clients.length > 0 && !clients.some((c) => c.id === active)) {
+      setActive(clients[0].id);
+    }
+  }, [clients, active]);
+
+  React.useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(false), 1600);
     return () => clearTimeout(t);

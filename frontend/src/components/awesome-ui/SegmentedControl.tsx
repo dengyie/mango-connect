@@ -26,6 +26,9 @@ export interface SegmentedControlProps {
   className?: string;
 }
 
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
+
 export const SegmentedControl: React.FC<SegmentedControlProps> = ({
   options,
   value,
@@ -34,7 +37,7 @@ export const SegmentedControl: React.FC<SegmentedControlProps> = ({
   size = "md",
   disabled = false,
   fullWidth = false,
-  ariaLabel = "Options",
+  ariaLabel = "选项",
   className = "",
 }) => {
   const current = value ?? options[0]?.value ?? "";
@@ -45,6 +48,32 @@ export const SegmentedControl: React.FC<SegmentedControlProps> = ({
   const segmentCount = options.length;
   const pad = size === "sm" ? "px-2.5" : "px-3.5";
   const height = size === "sm" ? "h-7" : "h-8";
+  const trackRef = React.useRef<HTMLDivElement | null>(null);
+  const btnRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const [thumbRect, setThumbRect] = React.useState<{ left: number; width: number } | null>(null);
+
+  const measureThumb = React.useCallback(() => {
+    if (variant !== "pill") return;
+    const btn = btnRefs.current[activeIndex];
+    if (btn && btn.offsetWidth > 0) {
+      setThumbRect({ left: btn.offsetLeft, width: btn.offsetWidth });
+    } else {
+      setThumbRect(null);
+    }
+  }, [activeIndex, variant]);
+
+  useIsomorphicLayoutEffect(() => {
+    measureThumb();
+  }, [measureThumb, options, size, fullWidth]);
+
+  React.useEffect(() => {
+    if (variant !== "pill" || typeof ResizeObserver === "undefined") return;
+    const el = trackRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => measureThumb());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [measureThumb, variant]);
 
   if (variant === "underline") {
     return (
@@ -95,6 +124,7 @@ export const SegmentedControl: React.FC<SegmentedControlProps> = ({
 
   return (
     <div
+      ref={trackRef}
       data-segmented-control={variant}
       role="radiogroup"
       aria-label={ariaLabel}
@@ -105,25 +135,33 @@ export const SegmentedControl: React.FC<SegmentedControlProps> = ({
           data-segment-thumb
           aria-hidden="true"
           className="absolute inset-y-0.5 rounded-full bg-[var(--surface)] shadow-xs transition-[left,width] duration-200"
-          style={{
-            left: `calc(${(activeIndex / segmentCount) * 100}% + 2px)`,
-            width: `calc(${100 / segmentCount}% - 4px)`,
-          }}
+          style={
+            thumbRect
+              ? { left: `${thumbRect.left}px`, width: `${thumbRect.width}px` }
+              : {
+                  left: `calc(${(activeIndex / segmentCount) * 100}% + 2px)`,
+                  width: `calc(${100 / segmentCount}% - 4px)`,
+                }
+          }
         />
       )}
-      {options.map((option) => {
+      {options.map((option, index) => {
         const active = option.value === current;
         return (
           <button
             key={option.value}
+            ref={(node) => {
+              btnRefs.current[index] = node;
+            }}
             type="button"
             role="radio"
             aria-checked={active ? "true" : "false"}
             data-segment={option.value}
             data-segment-active={active ? "true" : "false"}
+            {...option.buttonProps}
             disabled={disabled}
             onClick={() => !disabled && onChange?.(option.value)}
-            className={`relative z-[1] flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
+            className={`relative z-[1] flex ${fullWidth ? "flex-1" : "shrink-0"} items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
               active
                 ? "font-semibold text-[var(--ink)]"
                 : "text-[var(--ink-2)] hover:text-[var(--ink)]"

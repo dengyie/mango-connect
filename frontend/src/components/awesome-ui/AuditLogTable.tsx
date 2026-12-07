@@ -36,6 +36,8 @@ export interface AuditLogTableProps {
   views?: string[];
   activeView?: string;
   events?: AuditEvent[];
+  /** Total matched records across all pages (when events is a page slice). */
+  totalCount?: number;
   emptyText?: string;
   className?: string;
   onEventClick?: (event: AuditEvent) => void;
@@ -60,6 +62,7 @@ export default function AuditLogTable({
   views = ["事件明细", "摘要视图"],
   activeView = "事件明细",
   events = [],
+  totalCount,
   emptyText = "当前筛选条件下暂无审计记录",
   className = "",
   onEventClick,
@@ -166,7 +169,15 @@ export default function AuditLogTable({
 
         <div className="flex items-center gap-3">
           <p data-audit-count className="tabular text-xs text-[var(--ink-2)]">
-            共 <span className="font-semibold text-[var(--ink)]">{events.length}</span> 条事件
+            {typeof totalCount === "number" && totalCount !== events.length ? (
+              <>
+                本页 {events.length} / 共 <span className="font-semibold text-[var(--ink)]">{totalCount}</span> 条事件
+              </>
+            ) : (
+              <>
+                共 <span className="font-semibold text-[var(--ink)]">{events.length}</span> 条事件
+              </>
+            )}
           </p>
           {views.length > 0 && (
             <div
@@ -198,13 +209,13 @@ export default function AuditLogTable({
         <div className="px-4 py-10 text-center text-xs text-[var(--ink-3)]">{emptyText}</div>
       ) : (
         <div className="table-wrap">
-          <table data-audit-table className="w-full text-left text-xs">
+          <table data-audit-table className="w-full min-w-[540px] text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--line)] bg-[var(--surface-2)]/50 text-[11px] font-medium text-[var(--ink-3)]">
-                <th className="px-4 py-2.5 font-medium">时间</th>
-                <th className="px-3 py-2.5 font-medium">操作者</th>
-                <th className="px-3 py-2.5 font-medium">事件与状态</th>
-                <th className="px-4 py-2.5 font-medium">目标</th>
+                <th className="whitespace-nowrap px-4 py-2.5 font-medium">时间</th>
+                <th className="whitespace-nowrap px-3 py-2.5 font-medium">操作者</th>
+                <th className="whitespace-nowrap px-3 py-2.5 font-medium">事件与状态</th>
+                <th className="whitespace-nowrap px-4 py-2.5 font-medium">目标</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--line)]">
@@ -230,10 +241,10 @@ export default function AuditLogTable({
                     >
                       {event.time}
                     </td>
-                    <td data-audit-row-actor className="px-3 py-2.5 font-medium text-[var(--ink)]">
+                    <td data-audit-row-actor className="whitespace-nowrap px-3 py-2.5 font-medium text-[var(--ink)]">
                       {event.actor}
                     </td>
-                    <td data-audit-row-event className="px-3 py-2.5">
+                    <td data-audit-row-event className="whitespace-nowrap px-3 py-2.5">
                       <span className="font-mono-code text-[11px] text-[var(--ink)]">{event.event}</span>
                       <span
                         className={`ml-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${style.cls}`}

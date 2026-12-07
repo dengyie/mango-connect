@@ -29,6 +29,7 @@ export interface MetricLineChartProps {
   series?: MetricSeries[];
   /** unit appended to tooltip values */
   unit?: string;
+  emptyText?: string;
   onRangeChange?: (range: string) => void;
   className?: string;
 }
@@ -59,26 +60,34 @@ function smoothPath(pts: Array<[number, number]>): string {
 }
 
 export default function MetricLineChart({
-  headline = "Active users",
+  headline = "指标趋势",
   value = "0",
   delta,
   deltaTone = "flat",
-  ranges = ["24h", "7d", "30d", "90d"],
+  ranges = [],
   defaultRange,
   labels = [],
   series = [],
   unit = "",
+  emptyText = "暂无趋势数据",
   onRangeChange,
   className = "",
 }: MetricLineChartProps) {
-  const rangeList = ranges.length ? ranges : ["30d"];
+  const rangeList = ranges;
   const [range, setRange] = useState(
-    defaultRange && rangeList.includes(defaultRange) ? defaultRange : rangeList[0],
+    rangeList.length > 0
+      ? defaultRange && rangeList.includes(defaultRange)
+        ? defaultRange
+        : rangeList[0]
+      : "",
   );
   const [hover, setHover] = useState<number | null>(null);
 
   const n = labels.length;
-  const max = Math.max(...series.flatMap((s) => s.values), 1);
+  const allValues = series.flatMap((s) => s.values);
+  const rawMax = allValues.length > 0 ? Math.max(...allValues, 0) : 0;
+  const max = rawMax > 0 ? rawMax : 1;
+  const hasData = n > 0 && series.some((s) => s.values.length > 0);
   const plotH = HEIGHT - PAD_BOTTOM - 8;
 
   const xAt = (i: number) => PAD_LEFT + (n > 1 ? (PLOT_W * i) / (n - 1) : PLOT_W / 2);
@@ -115,33 +124,41 @@ export default function MetricLineChart({
             ) : null}
           </p>
         </div>
-        <div
-          data-metric-line-ranges
-          role="tablist"
-          aria-label="时间范围"
-          className="flex items-center gap-0.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5"
-        >
-          {rangeList.map((r) => (
-            <button
-              key={r}
-              type="button"
-              role="tab"
-              aria-selected={r === range}
-              data-metric-line-range-option={r}
-              onClick={() => pickRange(r)}
-              className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
-                r === range
-                  ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs font-semibold"
-                  : "text-[var(--ink-2)] hover:text-[var(--ink)]"
-              }`}
-            >
-              {r}
-            </button>
-          ))}
-        </div>
+        {rangeList.length > 0 && (
+          <div
+            data-metric-line-ranges
+            role="tablist"
+            aria-label="时间范围"
+            className="flex items-center gap-0.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5"
+          >
+            {rangeList.map((r) => (
+              <button
+                key={r}
+                type="button"
+                role="tab"
+                aria-selected={r === range}
+                data-metric-line-range-option={r}
+                onClick={() => pickRange(r)}
+                className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                  r === range
+                    ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs font-semibold"
+                    : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="relative mt-3" style={{ height: HEIGHT }}>
+        {!hasData ? (
+          <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-[var(--line)] text-xs text-[var(--ink-3)]">
+            {emptyText}
+          </div>
+        ) : (
+        <>
         <svg
           data-metric-line-svg
           width="100%"
@@ -149,7 +166,7 @@ export default function MetricLineChart({
           viewBox={`0 0 ${VIEW_W} ${HEIGHT}`}
           preserveAspectRatio="none"
           role="img"
-          aria-label={`${headline} line chart, ${range}`}
+          aria-label={range ? `${headline} 折线图 (${range})` : `${headline} 折线图`}
         >
           {[0.25, 0.5, 0.75].map((f) => {
             const y = 8 + plotH * f;
@@ -203,7 +220,7 @@ export default function MetricLineChart({
                   cy={yAt(s.values[hover] ?? 0)}
                   r={3}
                   fill={s.color}
-                  stroke="#fff"
+                  stroke="var(--surface)"
                   strokeWidth={1.5}
                   vectorEffect="non-scaling-stroke"
                 />
@@ -258,10 +275,10 @@ export default function MetricLineChart({
           })}
 
           {/* hover tooltip */}
-          {hover !== null && n > 0 ? (
+          {hover !== null && n > 0 && labels[hover] !== undefined ? (
             <div
               data-metric-line-tooltip
-              className="absolute z-10 -translate-x-1/2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 shadow-[var(--shadow-lift)]"
+              className="absolute z-10 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 shadow-[var(--shadow-lift)]"
               style={{
                 top: 0,
                 left: `${(xAt(hover) / VIEW_W) * 100}%`,
@@ -281,6 +298,8 @@ export default function MetricLineChart({
             </div>
           ) : null}
         </div>
+        </>
+        )}
       </div>
 
       {/* legend */}

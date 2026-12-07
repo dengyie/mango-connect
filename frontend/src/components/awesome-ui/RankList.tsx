@@ -23,10 +23,10 @@ export interface RankListProps {
 export const RankList: React.FC<RankListProps> = ({
   items,
   title,
-  valueHeader = "Value",
+  valueHeader = "",
   showRatio = false,
   maxItems,
-  emptyText = "No data yet",
+  emptyText = "暂无数据",
   onSelect,
   className = "",
 }) => {

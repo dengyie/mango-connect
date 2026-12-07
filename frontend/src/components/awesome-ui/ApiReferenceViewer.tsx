@@ -67,7 +67,7 @@ export default function ApiReferenceViewer({
   responsesTitle = "响应示例",
   responses = [],
   languages = [],
-  activeLanguageId = "cli",
+  activeLanguageId,
   responseTitle = "响应结果",
   className = "",
   onParamClick,
@@ -76,21 +76,57 @@ export default function ApiReferenceViewer({
   const [openStatuses, setOpenStatuses] = React.useState<string[]>(
     responses[0]?.status ? [responses[0].status] : []
   );
+  const [selectedStatus, setSelectedStatus] = React.useState<string>(
+    responses[0]?.status ?? ""
+  );
   const [activeLang, setActiveLang] = React.useState(activeLanguageId || languages[0]?.id || "");
+  const [copiedKey, setCopiedKey] = React.useState<"sample" | "response" | null>(null);
 
-  const toggle = (status: string) =>
+  React.useEffect(() => {
+    if (activeLanguageId && languages.some((l) => l.id === activeLanguageId)) {
+      setActiveLang(activeLanguageId);
+    } else if (languages.length > 0 && !languages.some((l) => l.id === activeLang)) {
+      setActiveLang(languages[0].id);
+    }
+  }, [activeLanguageId, languages, activeLang]);
+
+  React.useEffect(() => {
+    if (responses.length > 0 && !responses.some((r) => r.status === selectedStatus)) {
+      setSelectedStatus(responses[0].status);
+      setOpenStatuses([responses[0].status]);
+    }
+  }, [responses, selectedStatus]);
+
+  const copyContent = async (key: "sample" | "response", text: string) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
+    } catch {
+      setCopiedKey(null);
+    }
+  };
+
+  const toggle = (status: string) => {
+    setSelectedStatus(status);
     setOpenStatuses((prev) =>
       prev.includes(status) ? prev.filter((s) => s !== status) : [...prev, status]
     );
+  };
 
   const lang = languages.find((l) => l.id === activeLang) ?? languages[0];
   const activeResponse =
-    responses.find((r) => r.status === (openStatuses[0] ?? "")) ?? responses[0];
+    responses.find((r) => r.status === selectedStatus) ??
+    responses.find((r) => openStatuses.includes(r.status)) ??
+    responses[0];
   const methodCls = METHOD_STYLES[method.toUpperCase()] ?? METHOD_STYLES.GET;
   const endpointPath = React.useMemo(() => {
     try {
       const parsed = new URL(endpoint, "http://localhost");
-      return parsed.pathname || endpoint;
+      const search = parsed.search ? decodeURIComponent(parsed.search) : "";
+      const pathname = parsed.pathname ? decodeURIComponent(parsed.pathname) : endpoint;
+      return `${pathname}${search}` || endpoint;
     } catch {
       return endpoint;
     }
@@ -182,6 +218,7 @@ export default function ApiReferenceViewer({
                     <button
                       data-api-response-toggle
                       type="button"
+                      aria-expanded={open}
                       onClick={() => toggle(response.status)}
                       className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left"
                     >
@@ -247,27 +284,55 @@ export default function ApiReferenceViewer({
           )}
         </div>
         {lang?.sample && (
-          <pre
-            data-api-sample
-            className="font-mono-code overflow-x-auto border-b border-[var(--line)] bg-[var(--sunken)] px-4 py-3 text-xs leading-relaxed text-[var(--ink)]"
-          >
-            {lang.sample}
-          </pre>
+          <div className="relative border-b border-[var(--line)] bg-[var(--sunken)]">
+            <pre
+              data-api-sample
+              className="font-mono-code overflow-x-auto px-4 py-3 pr-16 text-xs leading-relaxed text-[var(--ink)]"
+            >
+              {lang.sample}
+            </pre>
+            <button
+              type="button"
+              onClick={() => void copyContent("sample", lang.sample)}
+              aria-label="复制调用示例"
+              className="absolute right-2.5 top-2 inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 py-1 text-[10px] font-medium text-[var(--ink-2)] transition-colors hover:text-[var(--ink)]"
+            >
+              <UiIcon name={copiedKey === "sample" ? "check" : "copy"} size={11} className={copiedKey === "sample" ? "text-[var(--ok)]" : ""} />
+              <span>{copiedKey === "sample" ? "已复制" : "复制"}</span>
+            </button>
+          </div>
         )}
-        <div className="flex items-center gap-2.5 border-b border-[var(--line)] px-4 py-2.5">
-          <span className={`font-mono-code rounded px-2 py-0.5 text-xs font-bold ${activeToneCls}`}>
-            {activeResponse?.status ?? "200"}
-          </span>
-          <span className="text-xs font-medium text-[var(--ink-2)]">
-            {activeResponse?.label ?? responseTitle}
-          </span>
-        </div>
-        <pre
-          data-api-json
-          className="font-mono-code flex-1 overflow-auto bg-[var(--surface)] px-4 py-3 text-xs leading-relaxed text-[var(--ink)]"
-        >
-          {activeResponse?.body}
-        </pre>
+        {activeResponse && (
+          <>
+            <div className="flex items-center justify-between gap-2.5 border-b border-[var(--line)] px-4 py-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className={`font-mono-code rounded px-2 py-0.5 text-xs font-bold ${activeToneCls}`}>
+                  {activeResponse.status}
+                </span>
+                <span className="text-xs font-medium text-[var(--ink-2)]">
+                  {activeResponse.label || responseTitle}
+                </span>
+              </div>
+              {activeResponse.body ? (
+                <button
+                  type="button"
+                  onClick={() => void copyContent("response", activeResponse.body)}
+                  aria-label="复制响应示例"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2 py-1 text-[10px] font-medium text-[var(--ink-2)] transition-colors hover:text-[var(--ink)]"
+                >
+                  <UiIcon name={copiedKey === "response" ? "check" : "copy"} size={11} className={copiedKey === "response" ? "text-[var(--ok)]" : ""} />
+                  <span>{copiedKey === "response" ? "已复制" : "复制"}</span>
+                </button>
+              ) : null}
+            </div>
+            <pre
+              data-api-json
+              className="font-mono-code flex-1 overflow-auto bg-[var(--surface)] px-4 py-3 text-xs leading-relaxed text-[var(--ink)]"
+            >
+              {activeResponse.body}
+            </pre>
+          </>
+        )}
       </div>
     </div>
   );

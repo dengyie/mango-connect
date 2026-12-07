@@ -44,10 +44,10 @@ const IMPORT_TABS: McpClientTab[] = [
     mark: "zap",
     steps: [
       "安装并打开 Clash Verge Rev（桌面端）或 FlClash（Android / 桌面端）。",
-      "回到本站「用户中心」，点击对应客户端的「一键导入」按钮，或在客户端「订阅 / 配置」页粘贴订阅链接。",
-      "等待配置文件拉取完成后，开启「系统代理」（桌面）或点击连接开关（移动端），即可开始使用。",
+      "回到「用户中心」，点击对应客户端的「一键导入」按钮，或复制专属订阅链接粘贴到客户端「订阅 / 配置」页。",
+      "等待配置拉取完成后，开启「系统代理」（桌面）或连接开关（移动端），即可自动同步节点与规则。",
     ],
-    snippet: "clash://install-config?url=<在用户中心复制专属订阅链接>",
+    snippet: "clash://install-config?url=https://<domain>/sub/<token>?fmt=clash",
   },
   {
     id: "shadowrocket",
@@ -58,17 +58,26 @@ const IMPORT_TABS: McpClientTab[] = [
       "回到「用户中心」，点击「Shadowrocket 一键导入」或使用相机/客户端扫描桌面端二维码。",
       "首次连接时允许系统添加 VPN 配置，建议在「订阅设置」中打开「打开时更新」。",
     ],
+    snippet: "https://<domain>/sub/<token>?fmt=uri",
   },
   {
     id: "singbox",
-    label: "Sing-Box / Stash / Surge",
+    label: "Sing-Box / Surge / QX",
     mark: "terminal",
     steps: [
-      "安装对应客户端后，在「用户中心」选择与客户端匹配的导出格式或直接点击一键导入。",
-      "若客户端支持远程配置订阅，请将订阅链接填入「远程配置 / Profile URL」并启用定时更新。",
-      "如需在局域网或命令行验证配置，可在「技术文档」查看各 target 参数说明。",
+      "安装对应客户端后，在「用户中心」选择与客户端匹配的 ?fmt= 导出格式或直接点击一键导入。",
+      "若客户端支持远程配置订阅，请将对应格式的订阅链接填入「远程配置 / Profile URL」并启用定时更新。",
+      "如需在局域网或命令行验证配置，可在「技术文档」查看各 fmt 参数（clash / singbox / surge / qx / uri）说明。",
     ],
-    snippet: "/sub/<token>?target=singbox",
+    snippet: [
+      "# Sing-Box (1.12+ JSON)",
+      "https://<domain>/sub/<token>?fmt=singbox",
+      "",
+      "# Surge 托管配置 / Quantumult X / 通用 URI",
+      "https://<domain>/sub/<token>?fmt=surge",
+      "https://<domain>/sub/<token>?fmt=qx",
+      "https://<domain>/sub/<token>?fmt=uri",
+    ].join("\n"),
   },
 ];
 
@@ -129,9 +138,14 @@ const PostInstallGuide: React.FC = () => {
     <section className="space-y-5">
       <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[var(--ink)]">
-            快速上手流程
-          </h2>
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--ink)]">
+              快速上手流程
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--ink-3)]">
+              安装客户端后前往用户中心获取专属链接或扫码，即可完成配置同步。
+            </p>
+          </div>
           <Tag tone="amber" size="sm" label="3 步完成" icon="check-circle" />
         </div>
         <div className="overflow-x-auto pb-1">
@@ -145,7 +159,7 @@ const PostInstallGuide: React.FC = () => {
 
       <McpConnectPanel
         title="安装后如何导入订阅"
-        description="客户端安装完成后，前往用户中心一键导入或扫码即可使用。"
+        description="按客户端选择对应接入方式，所有协议参数均通过 ?fmt= 统一输出。"
         clients={IMPORT_TABS}
         onCopy={handleCopySnippet}
       />

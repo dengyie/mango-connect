@@ -24,6 +24,7 @@ type StatusBucket = "all" | "active" | "warning" | "disabled";
 
 type AdminActionType =
   | "set-quota"
+  | "adjust-quota"
   | "set-expire"
   | "set-email"
   | "reset-password"
@@ -31,13 +32,19 @@ type AdminActionType =
   | "disable"
   | "enable";
 
+type ServerAdminActionType = Exclude<AdminActionType, "adjust-quota">;
+
 interface PendingAction {
   user: AdminUserRow;
   action: AdminActionType;
-  value: string;
+  submitAction: ServerAdminActionType;
+  submitValue: string;
+  displayValue: string;
 }
 
 const PAGE_SIZE = 20;
+const MAX_QUOTA_GB = 1 << 20;
+const MAX_EXPIRE_DAYS = 36500;
 
 const ACTION_OPTIONS: {
   value: AdminActionType;
@@ -47,6 +54,7 @@ const ACTION_OPTIONS: {
   danger?: boolean;
 }[] = [
   { value: "set-quota", label: "设配额 (GB)", placeholder: "输入 GB 数值（0 为不限）" },
+  { value: "adjust-quota", label: "增减配额 (GB)", placeholder: "输入正负 GB，如 +10 或 -5" },
   { value: "set-expire", label: "设到期 (天数)", placeholder: "输入有效天数（0 为不限）" },
   { value: "set-email", label: "设提醒邮箱", placeholder: "输入邮箱地址（留空则清除）" },
   { value: "reset-password", label: "重置密码", placeholder: "输入新密码（至少 8 位）", danger: true },
@@ -57,6 +65,7 @@ const ACTION_OPTIONS: {
 
 const ACTION_LABEL: Record<AdminActionType, string> = {
   "set-quota": "设配额 (GB)",
+  "adjust-quota": "增减配额 (GB)",
   "set-expire": "设到期 (天数)",
   "set-email": "设提醒邮箱",
   "reset-password": "重置密码",
@@ -66,6 +75,146 @@ const ACTION_LABEL: Record<AdminActionType, string> = {
 };
 
 const DANGER_ACTIONS = new Set<AdminActionType>(["disable", "regen-token", "reset-password"]);
+
+function formatGbAmount(gb: number): string {
+  if (!Number.isFinite(gb) || gb <= 0) return "0";
+  const rounded = Math.round(gb * 1000) / 1000;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(3).replace(/\.?0+$/, "");
+}
+
+function formatSignedDeltaGb(delta: number): string {
+  if (!Number.isFinite(delta) || delta === 0) return "0 GB";
+  const absText = formatGbAmount(Math.abs(delta));
+  return delta > 0 ? `+${absText} GB` : `-${absText} GB`;
+}
+
+type ValidationResult =
+  | { ok: true; submitAction: ServerAdminActionType; submitValue: string; displayValue: string }
+  | { ok: false; error: string };
+
+function validateManageAction(
+  user: AdminUserRow,
+  action: AdminActionType,
+  rawValue: string,
+  csrf: string
+): ValidationResult {
+  if (!csrf) {
+    return { ok: false, error: "缺少安全令牌（CSRF），请刷新页面后重试" };
+  }
+
+  const trimmed = rawValue.trim();
+
+  if (action === "set-quota") {
+    if (!trimmed) {
+      return { ok: false, error: "请输入配额数值（GB），0 表示不限量" };
+    }
+    const gb = Number(trimmed);
+    if (!Number.isFinite(gb)) {
+      return { ok: false, error: "请输入有效的数字配额" };
+    }
+    if (gb < 0) {
+      return { ok: false, error: "配额不能小于 0 GB（0 表示不限量）" };
+    }
+    if (gb > MAX_QUOTA_GB) {
+      return { ok: false, error: `配额不能超过 ${MAX_QUOTA_GB} GB` };
+    }
+    const cleanGb = formatGbAmount(gb);
+    return {
+      ok: true,
+      submitAction: "set-quota",
+      submitValue: cleanGb,
+      displayValue: gb === 0 ? "不限量 (0 GB)" : `${cleanGb} GB`,
+    };
+  }
+
+  if (action === "adjust-quota") {
+    if (!trimmed) {
+      return { ok: false, error: "请输入配额增减数值（GB），例如 +10 或 -5" };
+    }
+    const delta = Number(trimmed);
+    if (!Number.isFinite(delta)) {
+      return { ok: false, error: "请输入有效的增减数字（例如 +10 或 -5）" };
+    }
+    if (delta === 0) {
+      return { ok: false, error: "配额增减幅度不能为 0 GB" };
+    }
+    const currentGb = user.quotaBytes > 0 ? user.quotaBytes / 1024 ** 3 : 0;
+    const nextGb = Math.round((currentGb + delta) * 1000) / 1000;
+    if (nextGb < 0) {
+      return {
+        ok: false,
+        error: `调整后配额不能小于 0 GB（当前为 ${formatGbAmount(currentGb)} GB）`,
+      };
+    }
+    if (nextGb > MAX_QUOTA_GB) {
+      return { ok: false, error: `调整后配额不能超过 ${MAX_QUOTA_GB} GB` };
+    }
+    const cleanNext = formatGbAmount(nextGb);
+    const nextLabel = nextGb === 0 ? "不限量" : `${cleanNext} GB`;
+    return {
+      ok: true,
+      submitAction: "set-quota",
+      submitValue: cleanNext,
+      displayValue: `${formatSignedDeltaGb(delta)}（调整为 ${nextLabel}）`,
+    };
+  }
+
+  if (action === "set-expire") {
+    if (!trimmed) {
+      return { ok: false, error: "请输入有效天数，0 表示不限期" };
+    }
+    const days = Number(trimmed);
+    if (!Number.isFinite(days)) {
+      return { ok: false, error: "请输入有效的数字天数" };
+    }
+    if (days < 0) {
+      return { ok: false, error: "有效天数不能小于 0 天" };
+    }
+    if (!Number.isInteger(days)) {
+      return { ok: false, error: "有效天数必须为整数" };
+    }
+    if (days > MAX_EXPIRE_DAYS) {
+      return { ok: false, error: `有效天数不能超过 ${MAX_EXPIRE_DAYS} 天` };
+    }
+    return {
+      ok: true,
+      submitAction: "set-expire",
+      submitValue: String(days),
+      displayValue: days === 0 ? "不限期 (0 天)" : `${days} 天`,
+    };
+  }
+
+  if (action === "set-email") {
+    if (trimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      return { ok: false, error: "邮箱格式不正确，请检查后重试" };
+    }
+    return {
+      ok: true,
+      submitAction: "set-email",
+      submitValue: trimmed,
+      displayValue: trimmed || "（清除邮箱）",
+    };
+  }
+
+  if (action === "reset-password") {
+    if (rawValue.length > 0 && rawValue.length < 8) {
+      return { ok: false, error: "新密码至少需要 8 位字符" };
+    }
+    return {
+      ok: true,
+      submitAction: "reset-password",
+      submitValue: rawValue,
+      displayValue: "（已输入新密码）",
+    };
+  }
+
+  return {
+    ok: true,
+    submitAction: action,
+    submitValue: "",
+    displayValue: "",
+  };
+}
 
 function classifyUserStatus(
   u: AdminUserRow,
@@ -104,20 +253,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
   const [managedUser, setManagedUser] = useState<AdminUserRow | null>(null);
   const [manageAction, setManageAction] = useState<AdminActionType>("set-quota");
   const [manageValue, setManageValue] = useState<string>("");
+  const [manageError, setManageError] = useState<string>("");
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [actionSubmitting, setActionSubmitting] = useState<boolean>(false);
+  const [createError, setCreateError] = useState<string>("");
+  const [createSubmitting, setCreateSubmitting] = useState<boolean>(false);
 
   const searchFormRef = useRef<HTMLFormElement | null>(null);
   const actionFormRef = useRef<HTMLFormElement | null>(null);
   const [nowSec] = useState<number>(() => Math.floor(Date.now() / 1000));
-
-  const statusCounts = useMemo(() => {
-    const counts = { all: data.users.length, active: 0, warning: 0, disabled: 0 };
-    for (const u of data.users) {
-      const { bucket } = classifyUserStatus(u, nowSec);
-      counts[bucket] += 1;
-    }
-    return counts;
-  }, [data.users, nowSec]);
 
   const queryFiltered = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -130,6 +274,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
         u.id.toLowerCase().includes(term)
     );
   }, [data.users, query]);
+
+  const statusCounts = useMemo(() => {
+    const counts = { all: queryFiltered.length, active: 0, warning: 0, disabled: 0 };
+    for (const u of queryFiltered) {
+      const { bucket } = classifyUserStatus(u, nowSec);
+      counts[bucket] += 1;
+    }
+    return counts;
+  }, [queryFiltered, nowSec]);
 
   const filteredUsers = useMemo(() => {
     if (statusFilter === "all") return queryFiltered;
@@ -153,8 +306,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
     [statusCounts]
   );
 
+  const serverHasQuery = Boolean(data.q && data.q.trim());
+  const hasActiveFilter = Boolean(serverHasQuery || query.trim() || statusFilter !== "all");
+
   const toolbarChips = useMemo<FilterChip[]>(() => {
     const chips: FilterChip[] = [];
+    if (serverHasQuery) {
+      chips.push({
+        label: "关键词",
+        value: data.q.trim(),
+        valueTone: "accent",
+        removable: true,
+      });
+    }
     if (statusFilter !== "all") {
       const labelMap: Record<Exclude<StatusBucket, "all">, string> = {
         active: "正常",
@@ -169,7 +333,31 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
       });
     }
     return chips;
-  }, [statusFilter]);
+  }, [data.q, serverHasQuery, statusFilter]);
+
+  const resetAllFilters = () => {
+    setQuery("");
+    setStatusFilter("all");
+    setPage(1);
+    if (serverHasQuery || (typeof window !== "undefined" && window.location.search.includes("q="))) {
+      window.location.assign("/admin");
+    }
+  };
+
+  const submitServerSearch = () => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      if (serverHasQuery || (typeof window !== "undefined" && window.location.search.includes("q="))) {
+        window.location.assign("/admin");
+      }
+      return;
+    }
+    if (searchFormRef.current) {
+      searchFormRef.current.submit();
+    } else {
+      window.location.assign(`/admin?q=${encodeURIComponent(trimmed)}`);
+    }
+  };
 
   const headerActions: PageHeaderAction[] = [
     { label: "审计流水", variant: "secondary", icon: "history" },
@@ -181,6 +369,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
       window.location.assign("/admin/audit");
       return;
     }
+    setCreateError("");
+    setCreateSubmitting(false);
     setCreateOpen(true);
   };
 
@@ -188,12 +378,32 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
     setManagedUser(user);
     setManageAction("set-quota");
     setManageValue("");
+    setManageError("");
+    setActionSubmitting(false);
+  };
+
+  const handlePrepareAction = () => {
+    if (!managedUser) return;
+    const check = validateManageAction(managedUser, manageAction, manageValue, data.csrf);
+    if (!check.ok) {
+      setManageError(check.error);
+      return;
+    }
+    setManageError("");
+    setActionSubmitting(false);
+    setPendingAction({
+      user: managedUser,
+      action: manageAction,
+      submitAction: check.submitAction,
+      submitValue: check.submitValue,
+      displayValue: check.displayValue,
+    });
   };
 
   const handleConfirmAction = () => {
-    if (!pendingAction) return;
+    if (!pendingAction || actionSubmitting) return;
+    setActionSubmitting(true);
     actionFormRef.current?.submit();
-    setPendingAction(null);
   };
 
   const confirmTone =
@@ -209,12 +419,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
     if (isNoValue) {
       return `确定对用户「${pendingAction.user.username}」执行「${actLabel}」操作吗？`;
     }
-    const displayVal =
-      pendingAction.action === "reset-password"
-        ? "（已输入新密码）"
-        : pendingAction.value || "（空）";
-    return `确定对用户「${pendingAction.user.username}」执行「${actLabel}」，参数：${displayVal}？`;
+    return `确定对用户「${pendingAction.user.username}」执行「${actLabel}」，参数：${pendingAction.displayValue || "（空）"}？`;
   }, [pendingAction]);
+
+  const adjustDeltaPreview = useMemo(() => {
+    if (!managedUser || manageAction !== "adjust-quota") return null;
+    const trimmed = manageValue.trim();
+    if (!trimmed) return null;
+    const delta = Number(trimmed);
+    if (!Number.isFinite(delta) || delta === 0) return null;
+    const currentGb = managedUser.quotaBytes > 0 ? managedUser.quotaBytes / 1024 ** 3 : 0;
+    const nextGb = Math.round((currentGb + delta) * 1000) / 1000;
+    if (nextGb < 0 || nextGb > MAX_QUOTA_GB) return null;
+    return `${formatSignedDeltaGb(delta)}（当前 ${formatGbAmount(currentGb)} GB → ${
+      nextGb === 0 ? "不限量" : `${formatGbAmount(nextGb)} GB`
+    }）`;
+  }, [managedUser, manageAction, manageValue]);
 
   const activeOptMeta = ACTION_OPTIONS.find((o) => o.value === manageAction);
   const noValueRequired = Boolean(activeOptMeta?.noValue);
@@ -296,47 +516,66 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
                 method="get"
                 action="/admin"
                 onSubmit={(e) => {
-                  if (!searchFormRef.current) e.preventDefault();
+                  e.preventDefault();
+                  submitServerSearch();
                 }}
               >
-                <input type="hidden" name="q" value={query} />
-                <FilterToolbar
-                  chips={toolbarChips}
-                  searchValue={query}
-                  searchPlaceholder="搜索用户名 / 邮箱 / 备注"
-                  actionLabel="搜索"
-                  actionIcon="search"
-                  onChipRemove={() => {
-                    setStatusFilter("all");
-                    setPage(1);
-                  }}
-                  onSearch={(val) => {
-                    setQuery(val);
-                    setPage(1);
-                  }}
-                  onAction={() => searchFormRef.current?.submit()}
-                  className="!border-0 !bg-transparent !p-0 !shadow-none"
-                />
+                <input type="hidden" name="q" value={query.trim()} />
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="min-w-0 flex-1">
+                    <FilterToolbar
+                      chips={toolbarChips}
+                      searchValue={query}
+                      searchPlaceholder="搜索用户名 / 邮箱 / 备注"
+                      actionLabel="搜索"
+                      actionIcon="search"
+                      onChipRemove={(_idx, chip) => {
+                        if (chip.label === "关键词") {
+                          resetAllFilters();
+                          return;
+                        }
+                        setStatusFilter("all");
+                        setPage(1);
+                      }}
+                      onSearch={(val) => {
+                        setQuery(val);
+                        setPage(1);
+                      }}
+                      onAction={submitServerSearch}
+                      className="!border-0 !bg-transparent !p-0 !shadow-none"
+                    />
+                  </div>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={resetAllFilters}
+                      className="inline-flex h-8 shrink-0 items-center justify-center gap-1 self-end rounded-xl border border-[var(--line-2)] bg-[var(--paper)] px-3 text-xs font-medium text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)] sm:self-auto"
+                    >
+                      <UiIcon name="x" size={12} />
+                      <span>重置筛选</span>
+                    </button>
+                  )}
+                </div>
               </form>
             </div>
 
             {pagedUsers.length === 0 ? (
               <EmptyState
                 icon="users"
-                title={query || statusFilter !== "all" ? "没有匹配的用户" : "还没有用户"}
+                title={hasActiveFilter ? "没有匹配的用户" : "还没有用户"}
                 description={
-                  query || statusFilter !== "all"
-                    ? "换个关键词或切换状态筛选试试"
+                  hasActiveFilter
+                    ? "换个关键词或重置筛选试试"
                     : "点击右上角「+ 新建用户」创建第一个受邀账号"
                 }
-                actionLabel={!query && statusFilter === "all" ? "+ 新建用户" : "清除筛选"}
+                actionLabel={hasActiveFilter ? "重置筛选" : "+ 新建用户"}
                 onAction={() => {
-                  if (!query && statusFilter === "all") {
+                  if (!hasActiveFilter) {
+                    setCreateError("");
+                    setCreateSubmitting(false);
                     setCreateOpen(true);
                   } else {
-                    setQuery("");
-                    setStatusFilter("all");
-                    setPage(1);
+                    resetAllFilters();
                   }
                 }}
               />
@@ -499,14 +738,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
         className="hidden"
       >
         <input type="hidden" name="csrf" value={data.csrf} />
-        <input type="hidden" name="action" value={pendingAction?.action ?? ""} />
-        <input type="hidden" name="value" value={pendingAction?.value ?? ""} />
+        <input type="hidden" name="action" value={pendingAction?.submitAction ?? ""} />
+        <input type="hidden" name="value" value={pendingAction?.submitValue ?? ""} />
       </form>
 
       {/* Manage User SideDrawer */}
       <SideDrawer
         isOpen={Boolean(managedUser)}
-        onClose={() => setManagedUser(null)}
+        onClose={() => {
+          setManagedUser(null);
+          setManageError("");
+          setActionSubmitting(false);
+        }}
         title={managedUser ? `管理账号 · ${managedUser.username}` : ""}
         description={
           managedUser
@@ -589,6 +832,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
                   onChange={(e) => {
                     setManageAction(e.target.value as AdminActionType);
                     setManageValue("");
+                    setManageError("");
                   }}
                   className="h-9 w-full rounded-lg border border-[var(--line-2)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none"
                 >
@@ -603,21 +847,37 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
               <FormField
                 label="操作参数"
                 htmlFor="manage-action-value"
+                error={manageError || undefined}
                 hint={
-                  noValueRequired
-                    ? "当前操作无需填写参数，点击下方按钮后将弹出二次确认"
-                    : activeOptMeta?.placeholder
+                  manageAction === "regen-token"
+                    ? "执行后将立即使旧链接失效，并跳转展示新订阅链接"
+                    : noValueRequired
+                      ? "当前操作无需填写参数，点击下方按钮后将弹出二次确认"
+                      : adjustDeltaPreview || activeOptMeta?.placeholder
                 }
               >
                 <input
                   id="manage-action-value"
                   name="value"
                   type={manageAction === "reset-password" ? "password" : "text"}
+                  inputMode={
+                    manageAction === "set-quota" ||
+                    manageAction === "adjust-quota" ||
+                    manageAction === "set-expire"
+                      ? "decimal"
+                      : manageAction === "set-email"
+                        ? "email"
+                        : undefined
+                  }
                   value={manageValue}
                   disabled={noValueRequired}
-                  onChange={(e) => setManageValue(e.target.value)}
+                  onChange={(e) => {
+                    setManageValue(e.target.value);
+                    if (manageError) setManageError("");
+                  }}
                   placeholder={activeOptMeta?.placeholder || "参数"}
                   aria-label={`${managedUser.username} 操作参数`}
+                  aria-invalid={manageError ? "true" : undefined}
                   className="h-9 w-full rounded-lg border border-[var(--line-2)] bg-[var(--surface)] px-3 text-xs text-[var(--ink)] placeholder:text-[var(--ink-3)] focus:border-[var(--accent)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 />
               </FormField>
@@ -625,14 +885,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
               <div className="pt-1">
                 <button
                   type="button"
-                  onClick={() =>
-                    setPendingAction({
-                      user: managedUser,
-                      action: manageAction,
-                      value: manageValue,
-                    })
-                  }
-                  className={`inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+                  disabled={actionSubmitting}
+                  onClick={handlePrepareAction}
+                  className={`inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 ${
                     DANGER_ACTIONS.has(manageAction)
                       ? "bg-[var(--bad)] text-white hover:opacity-90 focus-visible:ring-[var(--bad)]"
                       : "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] focus-visible:ring-[var(--accent)]"
@@ -687,20 +942,66 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
         description={confirmDescription}
         confirmText="确认执行"
         cancelText="取消"
+        loading={actionSubmitting}
         onConfirm={handleConfirmAction}
-        onCancel={() => setPendingAction(null)}
+        onCancel={() => {
+          setPendingAction(null);
+          setActionSubmitting(false);
+        }}
       />
 
       {/* Create User SideDrawer */}
       <SideDrawer
         isOpen={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setCreateError("");
+          setCreateSubmitting(false);
+        }}
         title="新建用户"
         description="创建后将跳转展示一次完整订阅链接"
         size="md"
       >
-        <form method="post" action="/admin/users" className="space-y-4">
+        <form
+          method="post"
+          action="/admin/users"
+          onSubmit={(e) => {
+            if (!data.csrf) {
+              e.preventDefault();
+              setCreateError("缺少安全令牌（CSRF），请刷新页面后重试");
+              return;
+            }
+            const formData = new FormData(e.currentTarget);
+            const quotaGb = Number(formData.get("quota_gb") ?? 0);
+            const expireDays = Number(formData.get("expire_days") ?? 0);
+            const resetDay = Number(formData.get("reset_day") ?? 1);
+            if (!Number.isFinite(quotaGb) || quotaGb < 0 || quotaGb > MAX_QUOTA_GB) {
+              e.preventDefault();
+              setCreateError(`月配额必须为 0 ~ ${MAX_QUOTA_GB} 之间的数字`);
+              return;
+            }
+            if (
+              !Number.isFinite(expireDays) ||
+              !Number.isInteger(expireDays) ||
+              expireDays < 0 ||
+              expireDays > MAX_EXPIRE_DAYS
+            ) {
+              e.preventDefault();
+              setCreateError(`有效期天数必须为 0 ~ ${MAX_EXPIRE_DAYS} 之间的整数`);
+              return;
+            }
+            if (!Number.isFinite(resetDay) || !Number.isInteger(resetDay) || resetDay < 1 || resetDay > 28) {
+              e.preventDefault();
+              setCreateError("重置日必须为 1 ~ 28 之间的整数");
+              return;
+            }
+            setCreateError("");
+            setCreateSubmitting(true);
+          }}
+          className="space-y-4"
+        >
           <input type="hidden" name="csrf" value={data.csrf} />
+          {createError && <AlertBanner tone="danger" title="输入校验失败" description={createError} />}
 
           <FormField
             label="用户名"
@@ -800,10 +1101,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
             </button>
             <button
               type="submit"
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
+              disabled={createSubmitting}
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <UiIcon name="plus" size={14} />
-              <span>创建用户</span>
+              <UiIcon name={createSubmitting ? "loader" : "plus"} size={14} className={createSubmitting ? "animate-spin" : undefined} />
+              <span>{createSubmitting ? "创建中..." : "创建用户"}</span>
             </button>
           </div>
         </form>

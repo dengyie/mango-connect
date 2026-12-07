@@ -16,13 +16,6 @@ export interface StatsBandProps {
   className?: string;
 }
 
-const DEFAULT_STATS: StatItem[] = [
-  { value: "24+", label: "覆盖地区", note: "亚太 / 美洲 / 欧洲" },
-  { value: "99.9%", label: "在线可用性", note: "实时节点探活" },
-  { value: "6+", label: "支持客户端", note: "全平台一键导入" },
-  { value: "4", label: "订阅协议格式", note: "Clash / Mihomo / Sing-Box" },
-];
-
 const columnsFor = (count: number) => {
   if (count >= 4) return "sm:grid-cols-4";
   if (count === 3) return "sm:grid-cols-3";
@@ -31,10 +24,11 @@ const columnsFor = (count: number) => {
 };
 
 export const StatsBand: React.FC<StatsBandProps> = ({
-  stats = DEFAULT_STATS,
+  stats = [],
   className = "",
 }) => {
   const list = Array.isArray(stats) ? stats : [];
+  if (list.length === 0) return null;
 
   return (
     <div

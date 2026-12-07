@@ -53,7 +53,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   subtitle,
   avatarUrl,
   initials,
-  coverClass = "from-orange-700/15 via-orange-500/10 to-amber-500/10",
+  coverClass = "from-orange-600/70 via-amber-500/40 to-transparent",
   badges,
   stats = [],
   actions,
@@ -79,30 +79,53 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
     <div
       className={`overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
     >
-      {/* Warm Editorial Cover */}
-      <div className={`relative h-24 bg-gradient-to-r ${coverClass} border-b border-[var(--line)]`}>
-        {badges ? (
-          <div className="absolute right-4 top-3 flex flex-wrap items-center gap-1.5">{badges}</div>
-        ) : null}
-      </div>
+      {/* Subtle 2px top accent stripe */}
+      <div aria-hidden="true" className={`h-0.5 w-full bg-gradient-to-r ${coverClass}`} />
 
-      <div className="px-5 pb-5 sm:px-6">
-        {/* Avatar overlaps the cover */}
-        <div className="-mt-8 mb-3 flex flex-wrap items-end justify-between gap-3">
-          {avatarUrl ? (
-            <img
-              src={avatarUrl}
-              alt={name}
-              className="h-16 w-16 rounded-full border-4 border-[var(--surface)] object-cover shadow-xs"
-            />
-          ) : (
-            <span className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-[var(--surface)] bg-[var(--accent-wash)] text-lg font-bold text-[var(--accent-ink)] shadow-xs">
-              {initialsFallback}
-            </span>
-          )}
+      <div className="p-5 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-[var(--line)] object-cover shadow-xs"
+              />
+            ) : (
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[var(--line-2)] bg-[var(--accent-wash)] text-lg font-bold text-[var(--accent-ink)] shadow-xs">
+                {initialsFallback}
+              </span>
+            )}
+
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-serif-display truncate text-xl font-semibold tracking-tight text-[var(--ink)] sm:text-2xl">
+                  {name}
+                </h1>
+                {handle && <span className="font-mono-code text-xs text-[var(--ink-3)]">@{handle}</span>}
+                {badges ? <div className="flex flex-wrap items-center gap-1.5">{badges}</div> : null}
+              </div>
+
+              {subtitleText && (
+                <p className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">{subtitleText}</p>
+              )}
+
+              {statusText && (
+                <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-[var(--ink-2)]">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      statusTone === "ok" ? "bg-[var(--ok)]" : "bg-[var(--warn)]"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {statusText}
+                </p>
+              )}
+            </div>
+          </div>
 
           {Array.isArray(actions) ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               {actions.map((action) => (
                 <button
                   key={action.label}
@@ -117,31 +140,9 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
               ))}
             </div>
           ) : actions ? (
-            <div className="flex flex-wrap items-center gap-2">{actions}</div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
           ) : null}
         </div>
-
-        {/* Identity */}
-        <div className="flex flex-wrap items-baseline gap-2.5">
-          <h1 className="font-serif-display text-xl font-semibold tracking-tight text-[var(--ink)] sm:text-2xl">
-            {name}
-          </h1>
-          {handle && <span className="font-mono-code text-xs text-[var(--ink-3)]">@{handle}</span>}
-        </div>
-        {subtitleText && <p className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">{subtitleText}</p>}
-
-        {/* Status line */}
-        {statusText && (
-          <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-[var(--ink-2)]">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                statusTone === "ok" ? "bg-[var(--ok)]" : "bg-[var(--warn)]"
-              }`}
-              aria-hidden="true"
-            />
-            {statusText}
-          </p>
-        )}
 
         {/* Inline stats */}
         {stats.length > 0 && (

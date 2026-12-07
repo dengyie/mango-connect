@@ -50,6 +50,7 @@ export const SpotlightGlareCard: React.FC<SpotlightGlareCardProps> = ({
     const card = cardRef.current;
     if (!card) return;
     const rect = card.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 

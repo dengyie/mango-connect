@@ -12,13 +12,13 @@ const SAMPLE_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#000"/></svg>';
 
 const SEVEN_QR_TARGETS: QrTarget[] = [
-  { key: "clash", label: "Clash / Mihomo", payload: "https://sub.example.test/sub/tok123?target=clash", desc: "Clash 系列客户端", svg: SAMPLE_SVG },
-  { key: "singbox", label: "Sing-Box", payload: "https://sub.example.test/sub/tok123?target=singbox", desc: "Sing-Box JSON 订阅", svg: SAMPLE_SVG },
-  { key: "surge", label: "Surge", payload: "https://sub.example.test/sub/tok123?target=surge", desc: "Surge 托管配置", svg: SAMPLE_SVG },
-  { key: "qx", label: "Quantumult X", payload: "https://sub.example.test/sub/tok123?target=qx", desc: "Quantumult X 订阅", svg: SAMPLE_SVG },
+  { key: "clash", label: "Clash / Mihomo", payload: "https://sub.example.test/sub/tok123?fmt=clash", desc: "Clash 系列客户端", svg: SAMPLE_SVG },
+  { key: "singbox", label: "Sing-Box", payload: "https://sub.example.test/sub/tok123?fmt=singbox", desc: "Sing-Box JSON 订阅", svg: SAMPLE_SVG },
+  { key: "surge", label: "Surge", payload: "https://sub.example.test/sub/tok123?fmt=surge", desc: "Surge 托管配置", svg: SAMPLE_SVG },
+  { key: "qx", label: "Quantumult X", payload: "https://sub.example.test/sub/tok123?fmt=qx", desc: "Quantumult X 订阅", svg: SAMPLE_SVG },
   { key: "shadowrocket", label: "Shadowrocket", payload: "sub://aHR0cHM6Ly9zdWIuZXhhbXBsZS50ZXN0", desc: "小火箭扫码导入", svg: SAMPLE_SVG },
-  { key: "v2rayng", label: "v2rayNG", payload: "https://sub.example.test/sub/tok123?target=uri", desc: "v2rayNG 通用订阅", svg: SAMPLE_SVG },
-  { key: "uri", label: "通用 URI", payload: "https://sub.example.test/sub/tok123?target=uri&raw=1", desc: "Base64 URI 列表", svg: SAMPLE_SVG },
+  { key: "v2rayng", label: "v2rayNG", payload: "https://sub.example.test/sub/tok123?fmt=uri", desc: "v2rayNG 通用订阅", svg: SAMPLE_SVG },
+  { key: "uri", label: "通用 URI", payload: "https://sub.example.test/sub/tok123?fmt=uri&raw=1", desc: "Base64 URI 列表", svg: SAMPLE_SVG },
 ];
 
 const SAMPLE_CLIENT_LINKS = [
@@ -56,7 +56,11 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       formatCount: 5,
     };
 
-    it("renders anon landing in PublicShell without sidebar, /clients, 进入用户中心, or mango-share, and shows /login CTA + core bands", () => {
+    it("renders anon landing in PublicShell with flagship hero stage, region matrix, client ecosystem, /login & /docs CTAs, and strict anon isolation", async () => {
+      const user = userEvent.setup();
+      const assignSpy = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign: assignSpy });
+
       render(<App bootstrap={{ ...baseLanding, role: "anon" }} />);
 
       // PublicShell top Navbar + FooterSection, NO 248px sidebar
@@ -64,34 +68,60 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(document.querySelector("header nav")).toBeInTheDocument();
       expect(document.querySelector("footer")).toBeInTheDocument();
 
+      // Flagship hero stage
+      const heroStage = document.querySelector("[data-hero-stage]") as HTMLElement;
+      expect(heroStage).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+        /私有节点矩阵.*逐字节同步交付/
+      );
       expect(
-        screen.getByText("受邀制节点订阅，配置下载与节点现状都在用户中心")
+        screen.getByText(/受邀制节点订阅，配置下载与节点现状都在统一控制台内闭环管理/)
       ).toBeInTheDocument();
 
-      // Absent for anon
+      // Absent for anon (strict security assertions)
       expect(document.querySelectorAll('a[href="/clients"]').length).toBe(0);
       expect(screen.queryByText("进入用户中心")).not.toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(/mango-share/i);
 
-      // /login CTA & nav link + invite hint
-      expect(screen.getByRole("button", { name: "登录" })).toBeInTheDocument();
+      // /login & /docs CTAs + nav link + invite hint
+      const loginCta = within(heroStage).getByRole("button", { name: "立即登录" });
+      const docsCta = within(heroStage).getByRole("button", { name: "接入文档" });
+      expect(loginCta).toBeInTheDocument();
+      expect(docsCta).toBeInTheDocument();
       expect(document.querySelector('header a[href="/login"]')).toBeInTheDocument();
-      expect(screen.getByText("未获取链接？联系分享者。")).toBeInTheDocument();
+      expect(screen.getByText("未获取受邀账号？联系分享者获取登录凭据。")).toBeInTheDocument();
 
-      // StatsBand, Stepper, BentoFeatureGrid (UiIcons, zero emojis), LogoCloud
+      await user.click(loginCta);
+      expect(assignSpy).toHaveBeenCalledWith("/login");
+      await user.click(docsCta);
+      expect(assignSpy).toHaveBeenCalledWith("/docs");
+
+      // Region matrix & client ecosystem
+      const regionsSection = document.getElementById("regions") as HTMLElement;
+      expect(regionsSection).toBeInTheDocument();
+      expect(within(regionsSection).getByText("覆盖地区与节点分布矩阵")).toBeInTheDocument();
+      expect(within(regionsSection).getByText("香港")).toBeInTheDocument();
+      expect(within(regionsSection).getByText("日本")).toBeInTheDocument();
+      expect(within(regionsSection).getByText("新加坡")).toBeInTheDocument();
+
+      const logoCloud = document.querySelector("[data-logocloud]") as HTMLElement;
+      expect(logoCloud).toBeInTheDocument();
+      expect(within(logoCloud).getByText("Clash Verge Rev")).toBeInTheDocument();
+      expect(within(logoCloud).getByText("FlClash")).toBeInTheDocument();
+      expect(within(logoCloud).getByText("Shadowrocket")).toBeInTheDocument();
+
+      // StatsBand, Stepper, BentoFeatureGrid (UiIcons, zero emojis)
       expect(document.querySelector("[data-stats-band]")).toBeInTheDocument();
       expect(screen.getByText("受邀接入流程")).toBeInTheDocument();
-      expect(screen.getByText("获取受邀账号")).toBeInTheDocument();
+      expect(screen.getByText("账号登录")).toBeInTheDocument();
 
       const bentoGrid = document.querySelector("[data-bento-grid]") as HTMLElement;
       expect(bentoGrid).toBeInTheDocument();
       expect(bentoGrid.querySelectorAll("[data-bento-icon] svg").length).toBe(4);
       expect(bentoGrid.textContent).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
-
-      expect(document.querySelector("[data-logocloud]")).toBeInTheDocument();
     });
 
-    it("renders user landing with PublicShell top nav & footer links (/dashboard, /nodes, /clients) and working CTA", async () => {
+    it("renders user landing with PublicShell top nav & footer links (/dashboard, /nodes, /clients, /docs) and working CTAs", async () => {
       const user = userEvent.setup();
       const assignSpy = vi.fn();
       vi.stubGlobal("location", { ...window.location, assign: assignSpy });
@@ -99,20 +129,29 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       render(<App bootstrap={{ ...baseLanding, role: "user" }} />);
 
       expect(document.querySelector("[data-side-nav]")).not.toBeInTheDocument();
+      const heroStage = document.querySelector("[data-hero-stage]") as HTMLElement;
+      expect(heroStage).toBeInTheDocument();
 
-      const primaryCta = screen.getByRole("button", { name: "进入用户中心" });
+      const primaryCta = within(heroStage).getByRole("button", { name: "进入用户中心" });
+      const docsCta = within(heroStage).getByRole("button", { name: "接入文档" });
       expect(primaryCta).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "节点现状" })).toBeInTheDocument();
+      expect(docsCta).toBeInTheDocument();
+      expect(heroStage.querySelector('a[href="/clients"]')).toHaveTextContent("下载客户端");
+      expect(heroStage.querySelector('a[href="/nodes"]')).toHaveTextContent("节点现状");
 
       expect(document.querySelector('header nav a[href="/dashboard"]')).toBeInTheDocument();
       expect(document.querySelector('header nav a[href="/nodes"]')).toBeInTheDocument();
       expect(document.querySelector('header nav a[href="/clients"]')).toBeInTheDocument();
+      expect(document.querySelector('header nav a[href="/docs"]')).toBeInTheDocument();
       expect(document.querySelector('footer a[href="/dashboard"]')).toBeInTheDocument();
       expect(document.querySelector('footer a[href="/nodes"]')).toBeInTheDocument();
       expect(document.querySelector('footer a[href="/clients"]')).toBeInTheDocument();
+      expect(document.querySelector('footer a[href="/docs"]')).toBeInTheDocument();
 
       await user.click(primaryCta);
       expect(assignSpy).toHaveBeenCalledWith("/dashboard");
+      await user.click(docsCta);
+      expect(assignSpy).toHaveBeenCalledWith("/docs");
     });
 
     it("renders admin landing with /dashboard, /nodes, /clients, and admin nav/footer routes", async () => {
@@ -122,8 +161,10 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
 
       render(<App bootstrap={{ ...baseLanding, role: "admin" }} />);
 
-      const primaryCta = screen.getByRole("button", { name: "进入用户中心" });
+      const heroStage = document.querySelector("[data-hero-stage]") as HTMLElement;
+      const primaryCta = within(heroStage).getByRole("button", { name: "进入用户中心" });
       expect(primaryCta).toBeInTheDocument();
+      expect(within(heroStage).getByRole("button", { name: "接入文档" })).toBeInTheDocument();
       expect(document.querySelector('header nav a[href="/dashboard"]')).toBeInTheDocument();
       expect(document.querySelector('header nav a[href="/nodes"]')).toBeInTheDocument();
       expect(document.querySelector('header nav a[href="/clients"]')).toBeInTheDocument();
@@ -215,8 +256,14 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
 
       render(<App bootstrap={dashboardData} />);
 
-      // ProfileHeader (username, role/status tags, shortcut links)
-      expect(screen.getByRole("heading", { level: 1, name: "alice" })).toBeInTheDocument();
+      // ProfileHeader (username, role/status tags, shortcut links, no h-24 cover or -mt-8 overlap)
+      const profileHeading = screen.getByRole("heading", { level: 1, name: "alice" });
+      expect(profileHeading).toBeInTheDocument();
+      const profileCard = profileHeading.closest(".rounded-2xl") as HTMLElement;
+      expect(profileCard).toBeInTheDocument();
+      expect(profileCard.querySelector(".h-24")).not.toBeInTheDocument();
+      expect(profileCard.querySelector(".-mt-8")).not.toBeInTheDocument();
+      expect(profileCard.innerHTML).not.toMatch(/\bh-24\b|-mt-8/);
       expect(screen.getByText("成员")).toBeInTheDocument();
       expect(screen.getAllByText("状态正常").length).toBeGreaterThanOrEqual(1);
       const shortcutNav = screen.getByRole("navigation", { name: "快捷入口" });
@@ -235,13 +282,17 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(within(activityRings).getByText("本期已用流量")).toBeInTheDocument();
       expect(within(activityRings).getByText("当月周期进度")).toBeInTheDocument();
       expect(within(activityRings).getByText("分享节点覆盖")).toBeInTheDocument();
+      expect(within(activityRings).getByText("可用节点")).toBeInTheDocument();
+      expect(within(activityRings).queryByText("100%")).not.toBeInTheDocument();
 
-      // ResourceList format downloads + Download yml + client links
+      // ResourceList format downloads (?fmt=) + Download yml + client links
       const resourceList = document.querySelector("[data-resource-list]") as HTMLElement;
       expect(resourceList).toBeInTheDocument();
       expect(within(resourceList).getByText("Sing-Box JSON")).toBeInTheDocument();
       expect(document.querySelector('a[href="/sub/download?fmt=singbox"]')).toBeInTheDocument();
       expect(document.querySelector('a[href="/sub/download?fmt=surge"]')).toBeInTheDocument();
+      expect(document.querySelector('a[href="/sub/download?fmt=qx"]')).toBeInTheDocument();
+      expect(document.querySelector('a[href="/sub/download?fmt=uri"]')).toBeInTheDocument();
 
       const downloadLink = document.querySelector('a[href="/sub/download"]');
       expect(downloadLink).toBeInTheDocument();
@@ -291,12 +342,60 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(pwForm?.querySelector('input[name="old_password"]')).toBeInTheDocument();
       expect(pwForm?.querySelector('input[name="new_password"]')).toBeInTheDocument();
     });
+
+    it("renders unlimited quota (quotaBytes=0, usedBytes=15_000_000_000) with real used bytes, 无限流量, zero 19 GB / 100% fabrication, /sub/download?fmt= links, QrImportCard, and clean ProfileHeader", () => {
+      render(
+        <App
+          bootstrap={{
+            ...dashboardData,
+            user: {
+              ...dashboardData.user,
+              quotaBytes: 0,
+              usedBytes: 15_000_000_000,
+            },
+          }}
+        />
+      );
+
+      // Unlimited quota labels & real formatted bytes (15_000_000_000 / 1024^3 = 13.97 -> "14.0 GB")
+      expect(screen.getAllByText(/无限流量/).length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText("14.0 GB")).toBeInTheDocument();
+      expect(screen.getByText(/已用 14\.0 GB · 无限流量配额/)).toBeInTheDocument();
+
+      // Never fabricated "19 GB" or fabricated "100%" on node/quota rings
+      expect(document.body.textContent).not.toContain("19 GB");
+      const activityRings = document.querySelector("[data-activity-rings]") as HTMLElement;
+      expect(activityRings).toBeInTheDocument();
+      expect(within(activityRings).getByText("无限流量")).toBeInTheDocument();
+      expect(within(activityRings).getByText("可用节点")).toBeInTheDocument();
+      expect(within(activityRings).getByText("13.97")).toBeInTheDocument();
+      expect(within(activityRings).queryByText("100%")).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toContain("100%");
+
+      // /sub/download?fmt= links & QrImportCard
+      expect(document.querySelector('a[href="/sub/download?fmt=singbox"]')).toBeInTheDocument();
+      expect(document.querySelector('a[href="/sub/download?fmt=surge"]')).toBeInTheDocument();
+      expect(document.querySelector('a[href="/sub/download?fmt=qx"]')).toBeInTheDocument();
+      expect(document.querySelector('a[href="/sub/download?fmt=uri"]')).toBeInTheDocument();
+      expect(document.querySelector("[data-qr-box]")).toBeInTheDocument();
+      expect(document.body.innerHTML).not.toContain("?target=");
+
+      // ProfileHeader has no overlapping h-24 cover or -mt-8 avatar bisection
+      const profileHeading = screen.getByRole("heading", { level: 1, name: "alice" });
+      const profileCard = profileHeading.closest(".rounded-2xl") as HTMLElement;
+      expect(profileCard).toBeInTheDocument();
+      expect(profileCard.querySelector(".h-24")).not.toBeInTheDocument();
+      expect(profileCard.querySelector(".-mt-8")).not.toBeInTheDocument();
+      expect(profileCard.innerHTML).not.toMatch(/\bh-24\b|-mt-8/);
+    });
   });
 
   describe("RevealPage", () => {
-    it("renders single PageHeader, Stepper, single outer LiquidGlass, reveal-url, reveal-copy, QrImportCard, and ClientImportTiles", async () => {
+    it("renders single PageHeader with back=/dashboard (返回用户中心), Stepper, single outer LiquidGlass, reveal-url, reveal-copy, QrImportCard, and ClientImportTiles", async () => {
       const user = userEvent.setup();
       const writeText = mockClipboard();
+      const assignSpy = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign: assignSpy });
 
       render(
         <App
@@ -314,6 +413,10 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       );
 
       expect(document.querySelectorAll("[data-page-header]").length).toBe(1);
+      const backBtn = screen.getByRole("button", { name: "返回用户中心" });
+      expect(backBtn).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "返回管理后台" })).not.toBeInTheDocument();
+
       expect(screen.getByText("链接已生成")).toBeInTheDocument();
       expect(screen.getByText("复制或扫码导入")).toBeInTheDocument();
       expect(screen.getByText("在客户端刷新节点")).toBeInTheDocument();
@@ -342,6 +445,37 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(deepLinks).toBeInTheDocument();
       expect(glassPanes[0].contains(deepLinks)).toBe(true);
       expect(within(deepLinks).getByText("Shadowrocket")).toBeInTheDocument();
+
+      await user.click(backBtn);
+      expect(assignSpy).toHaveBeenCalledWith("/dashboard");
+    });
+
+    it("renders context-aware back link 返回管理后台 when back=/admin", async () => {
+      const user = userEvent.setup();
+      const assignSpy = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign: assignSpy });
+
+      render(
+        <App
+          bootstrap={{
+            page: "reveal",
+            role: "admin",
+            logoutCsrf: "logout-csrf",
+            url: "https://sub.example.test/sub/new-token-xyz",
+            back: "/admin",
+            titleNote: "新令牌",
+            clientLinks: SAMPLE_CLIENT_LINKS,
+            qrTargets: SEVEN_QR_TARGETS,
+          }}
+        />
+      );
+
+      const backBtn = screen.getByRole("button", { name: "返回管理后台" });
+      expect(backBtn).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "返回用户中心" })).not.toBeInTheDocument();
+
+      await user.click(backBtn);
+      expect(assignSpy).toHaveBeenCalledWith("/admin");
     });
   });
 
@@ -403,6 +537,7 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(document.querySelectorAll("[data-page-header]").length).toBe(1);
       expect(screen.getByRole("heading", { level: 1, name: "alice" })).toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(/tebi/i);
+      expect(document.body.textContent).not.toMatch(/\b(KiB|MiB|GiB|TiB)\b/);
 
       // Charts + HabitStreakGrid + RankList + DataTable + accessible daily table
       expect(document.querySelector("[data-metric-line-chart]")).toBeInTheDocument();
@@ -439,21 +574,33 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(screen.getAllByText("SG-03").length).toBeGreaterThan(0);
     });
 
-    it("renders empty states with 暂无 and hides admin switcher when isAdmin is false", () => {
+    it("renders empty states for empty or zero-filled daily/node arrays without tebi or KiB/MiB/GiB units and hides admin switcher when isAdmin is false", () => {
       render(
         <App
           bootstrap={{
             ...baseUsage,
             isAdmin: false,
             actorRole: "user",
-            detail: { total: { up: 0, down: 0 }, daily: [], by_node: [] },
+            detail: {
+              total: { up: 0, down: 0 },
+              daily: [
+                { date: "2026-05-01", up: 0, down: 0 },
+                { date: "2026-05-02", up: 0, down: 0 },
+              ],
+              by_node: [{ node: "HK-01", up: 0, down: 0 }],
+            },
           }}
         />
       );
 
       expect(screen.getByText("暂无每日流量记录")).toBeInTheDocument();
       expect(screen.getByText("暂无节点流量记录")).toBeInTheDocument();
+      expect(document.querySelector("[data-metric-line-chart]")).not.toBeInTheDocument();
+      expect(document.querySelector("[data-spend-trend-chart]")).not.toBeInTheDocument();
+      expect(document.querySelector("[data-usage-donut]")).not.toBeInTheDocument();
       expect(document.querySelector('form[action="/dashboard/usage"]')).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/tebi/i);
+      expect(document.body.textContent).not.toMatch(/\b(KiB|MiB|GiB|TiB)\b/);
     });
   });
 
@@ -490,8 +637,9 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
 
       render(<App bootstrap={nodesData} />);
 
-      // Single PageHeader, StatusIndicator, MetricStrip, SegmentBreakdownBars
+      // Single PageHeader & single "节点现状" heading, StatusIndicator, MetricStrip, SegmentBreakdownBars
       expect(document.querySelectorAll("[data-page-header]").length).toBe(1);
+      expect(screen.getAllByRole("heading", { name: "节点现状" }).length).toBe(1);
       expect(screen.getByText("部分可用")).toBeInTheDocument();
       expect(document.querySelector("[data-metric-strip]")).toBeInTheDocument();
       expect(document.querySelector("[data-segment-breakdown]")).toBeInTheDocument();
@@ -526,10 +674,18 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
 
       await user.clear(searchInput);
 
-      // Grid vs Table toggle
+      // Grid vs Table toggle + DataTable row click opens SideDrawer inspector
       await user.click(document.querySelector('[data-view-mode="list"]') as HTMLElement);
       expect(document.getElementById("nodes-grid")).not.toBeInTheDocument();
-      expect(document.querySelector("table")).toBeInTheDocument();
+      const nodesTable = document.querySelector("table") as HTMLElement;
+      expect(nodesTable).toBeInTheDocument();
+      const firstBodyRow = nodesTable.querySelector("tbody tr") as HTMLElement;
+      expect(firstBodyRow).toBeInTheDocument();
+      await user.click(firstBodyRow);
+      const tableDrawer = screen.getByRole("dialog", { name: "HK-BGP-01" });
+      expect(tableDrawer).toBeInTheDocument();
+      await user.click(within(tableDrawer).getByRole("button", { name: "关闭" }));
+      expect(screen.queryByRole("dialog", { name: "HK-BGP-01" })).not.toBeInTheDocument();
 
       await user.click(document.querySelector('[data-view-mode="grid"]') as HTMLElement);
       expect(document.getElementById("nodes-grid")).toBeInTheDocument();
@@ -624,12 +780,23 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
         document.querySelector('a[href="https://github.com/example/flclash/releases/download/v0.8.80/FlClash-arm64.apk"]')
       ).toHaveTextContent("GitHub");
 
-      // Stepper + McpConnectPanel (no emojis) + Android guide & iOS App Store notice
+      // Stepper + McpConnectPanel (uses ?fmt=, zero ?target=, no emojis) + Android guide & iOS App Store notice
       expect(screen.getByText("快速上手流程")).toBeInTheDocument();
       expect(screen.getByText("下载并安装客户端")).toBeInTheDocument();
       const mcpPanel = document.querySelector("[data-mcp-panel]") as HTMLElement;
       expect(mcpPanel).toBeInTheDocument();
       expect(mcpPanel.textContent).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
+      expect(mcpPanel.textContent).toContain("?fmt=clash");
+
+      await user.click(mcpPanel.querySelector('[data-mcp-tab="shadowrocket"]') as HTMLElement);
+      expect(mcpPanel.textContent).toContain("?fmt=uri");
+
+      await user.click(mcpPanel.querySelector('[data-mcp-tab="singbox"]') as HTMLElement);
+      expect(mcpPanel.textContent).toContain("?fmt=singbox");
+      expect(mcpPanel.textContent).toContain("?fmt=surge");
+      expect(mcpPanel.textContent).toContain("?fmt=qx");
+      expect(document.body.innerHTML).not.toContain("?target=");
+
       expect(screen.getByText("Android 安装指引")).toBeInTheDocument();
       expect(screen.getByText("iOS 下载提示：需使用非国区 Apple ID")).toBeInTheDocument();
 
@@ -655,7 +822,7 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
           key: "sub",
           title: "订阅端点",
           items: [
-            { endpoint: "GET /sub/<token>?target=clash", description: "导出 Clash / Mihomo YAML 配置" },
+            { endpoint: "GET /sub/<token>?fmt=clash", description: "导出 Clash / Mihomo YAML 配置" },
           ],
         },
       ],
@@ -664,35 +831,38 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
           id: "clash",
           title: "Clash / Mihomo YAML",
           method: "GET",
-          endpoint: "https://sub.example.test/sub/<token>?target=clash",
-          params: [{ name: "target", type: "string", required: true, description: "目标格式 clash" }],
+          endpoint: "https://sub.example.test/sub/<token>?fmt=clash",
+          params: [{ name: "fmt", type: "string", required: true, description: "目标格式 clash" }],
           responses: [{ status: "200", tone: "success", label: "YAML 配置", schema: "text/yaml", body: "mixed-port: 7890" }],
-          languages: [{ id: "cli", label: "CLI", sample: "curl -fsSL https://sub.example.test/sub/tok?target=clash" }],
+          languages: [{ id: "cli", label: "CLI", sample: "curl -fsSL https://sub.example.test/sub/tok?fmt=clash" }],
         },
         {
           id: "singbox",
           title: "Sing-Box JSON",
           method: "GET",
-          endpoint: "https://sub.example.test/sub/<token>?target=singbox",
-          params: [{ name: "target", type: "string", required: true, description: "目标格式 singbox" }],
+          endpoint: "https://sub.example.test/sub/<token>?fmt=singbox",
+          params: [{ name: "fmt", type: "string", required: true, description: "目标格式 singbox" }],
           responses: [{ status: "200", tone: "success", label: "JSON 配置", schema: "application/json", body: '{"outbounds":[]}' }],
-          languages: [{ id: "cli", label: "CLI", sample: "curl -fsSL https://sub.example.test/sub/tok?target=singbox" }],
+          languages: [{ id: "cli", label: "CLI", sample: "curl -fsSL https://sub.example.test/sub/tok?fmt=singbox" }],
         },
       ],
     };
 
-    it("renders DocsPageLayout, TOC, endpoint docs, and switches ApiReferenceViewer specs without /pets bug", async () => {
+    it("renders DocsPageLayout keeping [data-docspage-toc] alongside [data-api-code-path], uses ?fmt= with zero ?target=, and switches ApiReferenceViewer specs without /pets bug", async () => {
       const user = userEvent.setup();
       const writeText = mockClipboard();
       render(<App bootstrap={docsData} />);
 
       expect(document.querySelector("[data-docspage]")).toBeInTheDocument();
       expect(document.querySelector("[data-docspage-toc]")).toBeInTheDocument();
+      expect(document.querySelector("[data-api-code-path]")).toBeInTheDocument();
+      expect(document.querySelector("[data-api-code-path]")).toHaveTextContent("/sub/<token>?fmt=clash");
       const toc = screen.getByRole("navigation", { name: "文档目录" });
       expect(within(toc).getByText("订阅端点")).toBeInTheDocument();
       expect(document.querySelector(".endpoint code")).toHaveTextContent(
-        "GET /sub/<token>?target=clash"
+        "GET /sub/<token>?fmt=clash"
       );
+      expect(document.body.innerHTML).not.toContain("?target=");
 
       // Copy page button works cleanly (no dead buttons)
       const copyPageBtn = document.querySelector("[data-docspage-copy]") as HTMLButtonElement;
@@ -703,7 +873,7 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       // Initial ApiReferenceViewer spec
       expect(document.querySelector("[data-api-viewer]")).toBeInTheDocument();
       expect(document.querySelector("[data-api-endpoint]")).toHaveTextContent(
-        "https://sub.example.test/sub/<token>?target=clash"
+        "https://sub.example.test/sub/<token>?fmt=clash"
       );
       expect(document.body.textContent).not.toMatch(/\/pets|petstore/i);
 
@@ -712,10 +882,13 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       await user.click(within(specGroup).getByRole("radio", { name: "Sing-Box JSON" }));
 
       expect(document.querySelector("[data-api-endpoint]")).toHaveTextContent(
-        "https://sub.example.test/sub/<token>?target=singbox"
+        "https://sub.example.test/sub/<token>?fmt=singbox"
       );
+      expect(document.querySelector("[data-api-code-path]")).toHaveTextContent("/sub/<token>?fmt=singbox");
+      expect(document.querySelector("[data-docspage-toc]")).toBeInTheDocument();
       expect(document.querySelector("[data-api-json]")).toHaveTextContent('{"outbounds":[]}');
       expect(document.body.textContent).not.toMatch(/\/pets|petstore/i);
+      expect(document.body.innerHTML).not.toContain("?target=");
     });
   });
 
@@ -853,6 +1026,53 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(createDrawer).toBeInTheDocument();
       expect(createDrawer.querySelector('form[method="post"][action="/admin/users"]')).toBeInTheDocument();
     });
+
+    it("formats adjust-quota +10 as +10 GB (never ++10 GB) and validates negative quota inline without calling fetch", async () => {
+      const user = userEvent.setup();
+      const fetchSpy = vi.fn();
+      vi.stubGlobal("fetch", fetchSpy);
+
+      render(<App bootstrap={adminData} />);
+
+      const tableWrap = document.querySelector(".table-wrap") as HTMLElement;
+      await user.click(within(tableWrap).getByRole("button", { name: "管理 alice" }));
+      const manageDrawer = screen.getByRole("dialog", { name: "管理账号 · alice" });
+
+      const actionSelect = within(manageDrawer).getByLabelText("为 alice 选择操作");
+      const valueInput = within(manageDrawer).getByLabelText("alice 操作参数") as HTMLInputElement;
+
+      // 1) Invalid negative set-quota shows inline validation error and never calls fetch
+      await user.selectOptions(actionSelect, "set-quota");
+      await user.type(valueInput, "-5");
+      await user.click(within(manageDrawer).getByRole("button", { name: "执行操作" }));
+
+      expect(within(manageDrawer).getByText("配额不能小于 0 GB（0 表示不限量）")).toBeInTheDocument();
+      expect(valueInput).toHaveAttribute("aria-invalid", "true");
+      expect(screen.queryByRole("dialog", { name: /确认执行/ })).not.toBeInTheDocument();
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // 2) adjust-quota resulting in < 0 GB shows inline error without calling fetch
+      await user.selectOptions(actionSelect, "adjust-quota");
+      await user.type(valueInput, "-200");
+      await user.click(within(manageDrawer).getByRole("button", { name: "执行操作" }));
+
+      expect(within(manageDrawer).getByText(/调整后配额不能小于 0 GB/)).toBeInTheDocument();
+      expect(valueInput).toHaveAttribute("aria-invalid", "true");
+      expect(screen.queryByRole("dialog", { name: /确认执行/ })).not.toBeInTheDocument();
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // 3) adjust-quota with +10 renders "+10 GB" and never "++10 GB"
+      await user.clear(valueInput);
+      await user.type(valueInput, "+10");
+      expect(within(manageDrawer).getByText(/\+10 GB（当前 100 GB → 110 GB）/)).toBeInTheDocument();
+      expect(manageDrawer.textContent).not.toContain("++10 GB");
+
+      await user.click(within(manageDrawer).getByRole("button", { name: "执行操作" }));
+      const confirmDialog = screen.getByRole("dialog", { name: "确认执行「增减配额 (GB)」" });
+      expect(confirmDialog.textContent).toContain("+10 GB（调整为 110 GB）");
+      expect(confirmDialog.textContent).not.toContain("++10 GB");
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
   });
 
   describe("AuditPage", () => {
@@ -941,6 +1161,83 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       );
 
       expect(screen.getByText("暂无记录")).toBeInTheDocument();
+    });
+
+    it("renders accurate pagination totalCount (本页 X / 共 Y 条事件) across pages/filters and builds clean exportUrl", async () => {
+      const user = userEvent.setup();
+      const assignSpy = vi.fn();
+
+      const thirtyEntries = Array.from({ length: 30 }, (_, idx) => ({
+        at: 1714560000 + idx * 60,
+        actor: idx < 28 ? "admin" : "ops",
+        action: idx < 26 ? "user.create" : "user.set-quota",
+        target: idx === 0 ? "special-alice" : `user-${idx + 1}`,
+        ip: "198.51.100.10",
+        detail: { index: idx + 1 },
+      }));
+
+      // 1) Unfiltered pagination: 30 entries -> Page 1 (25/30), Page 2 (5/30)
+      const firstRender = render(
+        <App
+          bootstrap={{
+            page: "audit",
+            role: "admin",
+            logoutCsrf: "logout-csrf",
+            q: "",
+            entries: thirtyEntries,
+          }}
+        />
+      );
+
+      const countEl = () => document.querySelector("[data-audit-count]") as HTMLElement;
+      expect(countEl()).toHaveTextContent("本页 25 / 共 30 条事件");
+
+      await user.click(screen.getByRole("button", { name: "第 2 页" }));
+      expect(countEl()).toHaveTextContent("本页 5 / 共 30 条事件");
+      firstRender.unmount();
+
+      // 2) Filtered pagination + clean exportUrl with action & actor query params
+      const originalSearch = window.location.search;
+      window.history.replaceState(null, "", "/admin/audit?action=user.create&actor=admin");
+      vi.stubGlobal("location", {
+        ...window.location,
+        search: "?action=user.create&actor=admin",
+        assign: assignSpy,
+      });
+
+      try {
+        render(
+          <App
+            bootstrap={{
+              page: "audit",
+              role: "admin",
+              logoutCsrf: "logout-csrf",
+              q: "",
+              entries: thirtyEntries,
+            }}
+          />
+        );
+
+        // action=user.create & actor=admin narrows 30 -> 26 entries
+        expect(countEl()).toHaveTextContent("本页 25 / 共 26 条事件");
+
+        await user.click(screen.getByRole("button", { name: "第 2 页" }));
+        expect(countEl()).toHaveTextContent("本页 1 / 共 26 条事件");
+
+        // Search filter further narrows 26 -> 1 entry ("共 1 条事件")
+        const searchInput = document.querySelector("[data-toolbar-search]") as HTMLInputElement;
+        await user.type(searchInput, "user-10");
+        expect(countEl()).toHaveTextContent("共 1 条事件");
+
+        // exportUrl matches active query filters (q + action + actor)
+        await user.click(screen.getByRole("button", { name: "导出 CSV" }));
+        expect(assignSpy).toHaveBeenCalledWith(
+          "/admin/audit/export?q=user-10&action=user.create&actor=admin"
+        );
+      } finally {
+        vi.unstubAllGlobals();
+        window.history.replaceState(null, "", originalSearch || "/");
+      }
     });
   });
 });
@@ -1031,7 +1328,7 @@ describe("2. Global Chrome & Controls", () => {
 
     // Copy active payload
     await user.click(document.querySelector("[data-qr-copy]") as HTMLElement);
-    expect(writeText).toHaveBeenCalledWith("https://sub.example.test/sub/tok123?target=singbox");
+    expect(writeText).toHaveBeenCalledWith("https://sub.example.test/sub/tok123?fmt=singbox");
 
     // Open zoom Modal
     await user.click(screen.getByRole("button", { name: "放大二维码" }));

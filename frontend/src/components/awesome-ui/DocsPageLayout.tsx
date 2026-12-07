@@ -51,6 +51,7 @@ export interface DocsPageLayoutProps {
   blocks?: DocsBlock[];
   toc?: DocsTocItem[];
   activeTocId?: string;
+  children?: React.ReactNode;
   className?: string;
   onNavClick?: (item: DocsNavItem) => void;
   onTocClick?: (item: DocsTocItem) => void;
@@ -66,6 +67,7 @@ export default function DocsPageLayout({
   blocks = [],
   toc = [],
   activeTocId = "",
+  children,
   className = "",
   onNavClick,
   onTocClick,
@@ -187,10 +189,10 @@ export default function DocsPageLayout({
     : "lg:grid-cols-[220px_minmax(0,1fr)_200px]";
 
   return (
-    <div data-docspage className={`grid w-full gap-8 ${gridCols} ${className}`}>
+    <div data-docspage className={`grid w-full items-start gap-8 ${gridCols} ${className}`}>
       {/* left nav */}
       {!hideLeftNav && (
-        <nav data-docspage-nav className="hidden lg:block">
+        <nav data-docspage-nav className="hidden lg:sticky lg:top-8 lg:block lg:self-start">
           {topLinks.length > 0 && (
             <div className="space-y-1">
               {topLinks.map((link) => (
@@ -266,11 +268,15 @@ export default function DocsPageLayout({
         <div data-docspage-content className="mt-6 space-y-5">
           {blocks.map(renderBlock)}
         </div>
+        {children ? <div className="mt-6">{children}</div> : null}
       </article>
 
       {/* right toc */}
       {toc.length > 0 && (
-        <aside data-docspage-toc className="hidden lg:sticky lg:top-8 lg:block lg:self-start">
+        <aside
+          data-docspage-toc
+          className="hidden lg:sticky lg:top-8 lg:block lg:max-h-[calc(100vh-4rem)] lg:self-start lg:overflow-y-auto"
+        >
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
             本页目录
           </p>

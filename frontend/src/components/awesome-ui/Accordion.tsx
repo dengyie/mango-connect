@@ -30,6 +30,7 @@ export const Accordion: React.FC<AccordionProps> = ({
   const [openIds, setOpenIds] = useState<string[]>(
     defaultOpenIds ?? items.filter((item) => item.defaultOpen).map((item) => item.id)
   );
+  if (items.length === 0) return null;
 
   const toggle = (id: string) => {
     const isOpen = openIds.includes(id);

@@ -50,11 +50,18 @@ function resolveStatusBanner(reason: string): { tone: AlertBannerTone; title: st
   }
 }
 
+const BINARY_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+
 function pickBinaryUnit(maxBytes: number): { unit: string; divisor: number } {
-  if (maxBytes >= 1024 ** 3) return { unit: "GiB", divisor: 1024 ** 3 };
-  if (maxBytes >= 1024 ** 2) return { unit: "MiB", divisor: 1024 ** 2 };
-  if (maxBytes >= 1024) return { unit: "KiB", divisor: 1024 };
-  return { unit: "B", divisor: 1 };
+  const n = Number(maxBytes);
+  if (!Number.isFinite(n) || n <= 0) return { unit: "B", divisor: 1 };
+  let idx = 0;
+  let value = n;
+  while (value >= 1024 && idx < BINARY_UNITS.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  return { unit: BINARY_UNITS[idx], divisor: 1024 ** idx };
 }
 
 function roundScaled(bytes: number, divisor: number): number {
@@ -86,8 +93,10 @@ function buildTrafficHeatmap(daily: DailyPoint[]): {
   cells: HabitCell[];
   streak: number;
   best: number;
+  windowDays: number;
+  activeDays: number;
 } {
-  if (!daily.length) return { cells: [], streak: 0, best: 0 };
+  if (!daily.length) return { cells: [], streak: 0, best: 0, windowDays: 0, activeDays: 0 };
 
   const ordered = [...daily].sort((a, b) => a.date.localeCompare(b.date));
   const totalsByDate = new Map<string, number>();
@@ -132,17 +141,21 @@ function buildTrafficHeatmap(daily: DailyPoint[]): {
     (lastDate.getTime() - firstDate.getTime()) / 86400000 <= 120;
 
   if (!validRange) {
+    const cells: HabitCell[] = ordered.map((pt) => {
+      const bytes = totalsByDate.get(pt.date) || 0;
+      return {
+        date: pt.date,
+        level: levelFor(bytes),
+        note: bytes > 0 ? fmtBytes(bytes) : "0 B",
+      };
+    });
+    const activeDays = cells.filter((c) => c.level > 0).length;
     return {
-      cells: ordered.map((pt) => {
-        const bytes = totalsByDate.get(pt.date) || 0;
-        return {
-          date: pt.date,
-          level: levelFor(bytes),
-          note: bytes > 0 ? fmtBytes(bytes) : "0 B",
-        };
-      }),
+      cells,
       streak,
       best,
+      windowDays: cells.length,
+      activeDays,
     };
   }
 
@@ -154,17 +167,26 @@ function buildTrafficHeatmap(daily: DailyPoint[]): {
   const cursor = new Date(startCursor);
   while (cursor <= lastDate) {
     const iso = formatIsoDateLocal(cursor);
+    const isPadding = cursor < firstDate;
     const hasEntry = totalsByDate.has(iso);
-    const bytes = totalsByDate.get(iso) || 0;
+    const bytes = isPadding ? 0 : totalsByDate.get(iso) || 0;
     cells.push({
       date: iso,
-      level: levelFor(bytes),
-      note: hasEntry ? fmtBytes(bytes) : "暂无记录",
+      level: isPadding ? 0 : levelFor(bytes),
+      note: isPadding ? undefined : hasEntry ? fmtBytes(bytes) : "暂无记录",
+      placeholder: isPadding || undefined,
     });
     cursor.setDate(cursor.getDate() + 1);
   }
 
-  return { cells, streak, best };
+  const realCells = cells.filter((c) => !c.placeholder);
+  return {
+    cells,
+    streak,
+    best,
+    windowDays: realCells.length,
+    activeDays: realCells.filter((c) => c.level > 0).length,
+  };
 }
 
 const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
@@ -242,7 +264,10 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
   const statusBanner = data.statusReason ? resolveStatusBanner(data.statusReason) : null;
   const errDisplay = data.err ? ERR_CODE_TEXT[data.err] || data.err : "";
 
-  const meterScale = useMemo(() => pickBinaryUnit(quotaBytes), [quotaBytes]);
+  const meterScale = useMemo(
+    () => pickBinaryUnit(Math.max(quotaBytes, usedBytes)),
+    [quotaBytes, usedBytes]
+  );
   const metricItems: MetricStripItem[] = [
     {
       label: "本期用量",
@@ -300,8 +325,7 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
   );
 
   const spendPoints = useMemo(() => {
-    const dailySlice = daily.length > 30 ? daily.slice(-30) : daily;
-    const dailyPts: SpendPoint[] = dailySlice.map((pt) => ({
+    const dailyPts: SpendPoint[] = daily.map((pt) => ({
       label: pt.date,
       value: roundScaled((Number(pt.up) || 0) + (Number(pt.down) || 0), dailyScale.divisor),
     }));
@@ -411,8 +435,8 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
   );
 
   const initial = (data.targetName.trim().slice(0, 1) || "?").toUpperCase();
-  const hasDailyTraffic = daily.length > 0;
-  const hasNodeTraffic = byNode.length > 0;
+  const hasDailyTraffic = daily.some((pt) => (Number(pt.up) || 0) + (Number(pt.down) || 0) > 0);
+  const hasNodeTraffic = byNode.some((r) => (Number(r.up) || 0) + (Number(r.down) || 0) > 0);
 
   return (
     <div className="space-y-6">
@@ -554,6 +578,8 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
             <HabitStreakGrid
               cells={heatmap.cells}
               label={`近 ${days} 天活跃热度`}
+              windowDays={heatmap.windowDays}
+              activeDays={heatmap.activeDays}
               streak={heatmap.streak}
               best={heatmap.best}
             />
@@ -575,6 +601,8 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
                 title={`节点流量占比（Top 5 · 近 ${days} 天）`}
                 unit={nodeScale.unit}
                 total={roundScaled(nodeTotalMax, nodeScale.divisor)}
+                centerValue={fmtBytes(nodeTotalMax)}
+                centerLabel="节点总流量"
                 slices={donutSlices}
                 ranges={[]}
               />

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "../layout/AppShell";
 import { AlertBanner } from "../components/awesome-ui/AlertBanner";
 import { DataTable, type DataTableColumn, type DataTableRow } from "../components/awesome-ui/DataTable";
+import { EmptyState } from "../components/awesome-ui/EmptyState";
 import EventTagGrid, { type EventTagGroup } from "../components/awesome-ui/EventTagGrid";
 import { FilterToolbar, type FilterChip } from "../components/awesome-ui/FilterToolbar";
 import { MetricStrip, type MetricStripItem } from "../components/awesome-ui/MetricStrip";
@@ -382,25 +383,9 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
   return (
     <div className="space-y-6">
       <section className="space-y-3 border-b border-[var(--line)] pb-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-serif-display text-2xl font-bold tracking-tight text-[var(--ink)]">
-              节点现状
-            </h1>
-            <StatusIndicator
-              status={healthStatus}
-              label={healthLabel}
-              pingMs={counts.avgDelay > 0 ? counts.avgDelay : undefined}
-            />
-          </div>
-          <span id="nodes-updated" className="font-mono-code text-xs text-[var(--ink-3)]">
-            {updatedStamp}
-          </span>
-        </div>
-
         <PageHeader
-          title="节点池实时可用性"
-          description="站点自维护节点池：每个节点都经网关真实链路（含中继）探测。可用节点每 10 分钟测一次，连续失败 3 次转「存疑」；存疑节点每 30 分钟测一次，连续成功 2 次恢复可用、连续失败 10 次判「死亡」并移出订阅；死亡节点每天复测，测通即回到存疑。「未纳管」是网关未加载的节点（如纯 IPv6），不探测也不移除。本页不含服务器地址与凭据。"
+          title="节点现状"
+          description="站点自维护节点池：每个节点都经网关真实链路（含中继）定期探测；死亡节点自动移出订阅并每日复测，未纳管节点不探测也不移除。本页不含服务器地址与凭据。"
           actions={[
             {
               label: refreshing ? "刷新中..." : "刷新",
@@ -412,6 +397,22 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
             if (!refreshing) void refreshNodes(true);
           }}
         />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusIndicator
+              status={healthStatus}
+              label={healthLabel}
+              pingMs={counts.avgDelay > 0 ? counts.avgDelay : undefined}
+            />
+            <span className="tabular text-[var(--ink-3)]">
+              可用 {counts.alive} / {counts.total} 个节点
+            </span>
+          </div>
+          <span id="nodes-updated" className="font-mono-code text-xs text-[var(--ink-3)]">
+            {updatedStamp}
+          </span>
+        </div>
       </section>
 
       {(probeError || data.aligned === true || data.aligned === false) && (
@@ -506,10 +507,22 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
           onChipRemove={handleChipRemove}
         />
 
-        {sortedNodes.length === 0 ? (
+        {nodes.length === 0 ? (
+          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
+            <EmptyState
+              icon="globe"
+              title="暂无可用节点"
+              description="节点池尚未配置或暂未返回探测结果，请稍后点击刷新重试。"
+              actionLabel={refreshing ? "刷新中..." : "刷新节点"}
+              onAction={() => {
+                if (!refreshing) void refreshNodes(true);
+              }}
+            />
+          </div>
+        ) : sortedNodes.length === 0 ? (
           <NoResultsState
             query={search.trim()}
-            clearLabel="清除筛选"
+            clearLabel="重置筛选"
             onClearFilters={clearAllFilters}
           />
         ) : viewMode === "grid" ? (
@@ -589,7 +602,24 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
               columns={tableColumns}
               rows={tableRows}
               onSort={(key, dir) => setSortState({ key, dir })}
+              onRowClick={(row, rowIndex) => {
+                const matched =
+                  sortedNodes[rowIndex] ?? sortedNodes.find((n) => n.name === String(row.name || ""));
+                if (matched) setSelectedNode(matched);
+              }}
               actions={[
+                {
+                  label: "复制名称",
+                  icon: "copy",
+                  onClick: (row) => {
+                    const name = String(row.name || "");
+                    if (!name) return;
+                    void copyText(name).then((ok) => {
+                      if (ok) pushToast(`已复制节点名称：${name}`, "success");
+                      else pushToast("复制失败，请手动复制", "error");
+                    });
+                  },
+                },
                 {
                   label: "详情",
                   icon: "eye",
@@ -612,7 +642,21 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
         side="right"
         size="lg"
         footer={
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {selectedNode ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void copyText(selectedNode.name).then((ok) => {
+                    if (ok) pushToast(`已复制节点名称：${selectedNode.name}`, "success");
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line-2)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-2)]"
+              >
+                <UiIcon name="copy" size={13} />
+                <span>复制名称</span>
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => setSelectedNode(null)}

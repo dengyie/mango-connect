@@ -28,6 +28,8 @@ export interface DataTableProps {
   editableColumns?: string[];
   /** fired on commit with the row's original index in `rows`, column key, new value and the row itself */
   onCellCommit?: (rowIndex: number, key: string, value: string, row: DataTableRow) => void;
+  /** optional row click callback */
+  onRowClick?: (row: DataTableRow, rowIndex: number) => void;
   className?: string;
 }
 
@@ -43,6 +45,7 @@ export const DataTable: React.FC<DataTableProps> = ({
   emptyText = "暂无数据",
   editableColumns = [],
   onCellCommit,
+  onRowClick,
   className = "",
 }) => {
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -161,10 +164,24 @@ export const DataTable: React.FC<DataTableProps> = ({
               return (
               <tr
                 key={index}
-                className="group transition-colors hover:bg-[var(--surface-2)]/45"
+                tabIndex={onRowClick ? 0 : undefined}
+                onClick={onRowClick ? () => onRowClick(row, originalIndex) : undefined}
+                onKeyDown={
+                  onRowClick
+                    ? (event) => {
+                        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                          event.preventDefault();
+                          onRowClick(row, originalIndex);
+                        }
+                      }
+                    : undefined
+                }
+                className={`group transition-colors hover:bg-[var(--surface-2)]/45 ${
+                  onRowClick ? "cursor-pointer focus-visible:bg-[var(--surface-2)]/45 focus-visible:outline-none" : ""
+                }`}
               >
                 {selectable && (
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                     <input
                       type="checkbox"
                       checked={selected.has(index)}
@@ -210,7 +227,10 @@ export const DataTable: React.FC<DataTableProps> = ({
                           type="button"
                           data-cell-editable={column.key}
                           title="点击编辑"
-                          onClick={() => startEdit(originalIndex, column.key, display)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startEdit(originalIndex, column.key, display);
+                          }}
                           className="-mx-1 rounded px-1 py-0.5 text-left underline decoration-dotted decoration-[var(--line-2)] underline-offset-4 hover:bg-[var(--surface-2)]"
                         >
                           {display}
@@ -222,16 +242,19 @@ export const DataTable: React.FC<DataTableProps> = ({
                   );
                 })}
                 {actions.length > 0 && (
-                  <td className="px-3 py-2.5">
-                    <div className="flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                  <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-end gap-1 opacity-100 transition-opacity sm:opacity-75 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                       {actions.map((action) => (
                         <button
                           key={action.label}
                           type="button"
-                          onClick={() => action.onClick(row)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            action.onClick(row);
+                          }}
                           aria-label={action.label}
                           title={action.label}
-                          className="rounded p-1 text-[var(--ink-3)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
+                          className="rounded p-1.5 text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)] sm:p-1"
                         >
                           <UiIcon name={action.icon || "more-horizontal"} size={14} />
                         </button>

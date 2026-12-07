@@ -18,6 +18,7 @@ import { SideDrawer } from "../components/awesome-ui/SideDrawer";
 import { CodeBlock } from "../components/awesome-ui/CodeBlock";
 import { Pagination } from "../components/awesome-ui/Pagination";
 import { EmptyState } from "../components/awesome-ui/EmptyState";
+import { UiIcon } from "../components/awesome-ui/UiIcon";
 import { fmtTs } from "../lib/format";
 import type { AuditEntry, PageBootstrap } from "../types/bootstrap";
 
@@ -56,11 +57,20 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function formatDayKey(ts: number): string {
+function formatIsoDayLocal(ts: number): string {
   if (!Number.isFinite(ts) || ts <= 0) return "";
   const d = new Date(ts * 1000);
   if (Number.isNaN(d.getTime())) return "";
-  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function readInitialSearchParam(name: string): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (new URLSearchParams(window.location.search).get(name) || "").trim();
+  } catch {
+    return "";
+  }
 }
 
 function actionPrefix(action: string): string {
@@ -104,7 +114,14 @@ function classifyEventStatus(entry: AuditEntry): AuditEventStatus {
   return "success";
 }
 
-function buildSevenDayTrend(entries: AuditEntry[]): AuditTrendPoint[] {
+interface TrendBuildResult {
+  points: AuditTrendPoint[];
+  dayKeyByLabel: Map<string, string>;
+  startDay: string;
+  endDay: string;
+}
+
+function buildSevenDayTrend(entries: AuditEntry[]): TrendBuildResult {
   const nowSec = Math.floor(Date.now() / 1000);
   const countsByDay = new Map<string, number>();
   let latestAt = 0;
@@ -113,27 +130,38 @@ function buildSevenDayTrend(entries: AuditEntry[]): AuditTrendPoint[] {
     const at = Number(e.at) || 0;
     if (at <= 0) continue;
     if (at > latestAt) latestAt = at;
-    const key = formatDayKey(at);
+    const key = formatIsoDayLocal(at);
     if (key) countsByDay.set(key, (countsByDay.get(key) || 0) + 1);
   }
 
   const anchorSec =
-    latestAt > 0 && nowSec - latestAt > 6 * 86400 ? latestAt : nowSec;
-  const anchorDate = new Date(anchorSec * 1000);
-  anchorDate.setHours(0, 0, 0, 0);
+    latestAt > 0 && nowSec - latestAt > 6 * 86400 ? latestAt : Math.max(nowSec, latestAt);
+  const anchorRaw = new Date(anchorSec * 1000);
+  const baseYear = anchorRaw.getFullYear();
+  const baseMonth = anchorRaw.getMonth();
+  const baseDate = anchorRaw.getDate();
 
   const points: AuditTrendPoint[] = [];
+  const dayKeyByLabel = new Map<string, string>();
+  let startDay = "";
+  let endDay = "";
+
   for (let offset = 6; offset >= 0; offset -= 1) {
-    const d = new Date(anchorDate);
-    d.setDate(anchorDate.getDate() - offset);
+    const d = new Date(baseYear, baseMonth, baseDate - offset);
+    const fullKey = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     const label = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    points.push({ label, value: countsByDay.get(label) || 0 });
+    if (!startDay) startDay = fullKey;
+    endDay = fullKey;
+    dayKeyByLabel.set(label, fullKey);
+    points.push({ label, value: countsByDay.get(fullKey) || 0 });
   }
-  return points;
+  return { points, dayKeyByLabel, startDay, endDay };
 }
 
 export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
   const [query, setQuery] = useState<string>(data.q || "");
+  const [actionFilter, setActionFilter] = useState<string>(() => readInitialSearchParam("action"));
+  const [actorFilter, setActorFilter] = useState<string>(() => readInitialSearchParam("actor"));
   const [categoryFilter, setCategoryFilter] = useState<CategoryKey>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilterKey>("all");
   const [selectedDay, setSelectedDay] = useState<string>("");
@@ -143,16 +171,37 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
   const searchFormRef = useRef<HTMLFormElement | null>(null);
 
   const exportUrl = useMemo(() => {
-    const activeQ = query.trim() || data.q.trim();
-    return `/admin/audit/export${activeQ ? `?q=${encodeURIComponent(activeQ)}` : ""}`;
-  }, [query, data.q]);
+    const params = new URLSearchParams();
+    const activeQ = query.trim();
+    if (activeQ) params.set("q", activeQ);
+    if (actionFilter) params.set("action", actionFilter);
+    if (actorFilter) params.set("actor", actorFilter);
+    const qs = params.toString();
+    return qs ? `/admin/audit/export?${qs}` : "/admin/audit/export";
+  }, [query, actionFilter, actorFilter]);
 
-  const trend = useMemo(() => buildSevenDayTrend(data.entries), [data.entries]);
+  const trendData = useMemo(() => buildSevenDayTrend(data.entries), [data.entries]);
+
+  const activeTrendLabel = useMemo(() => {
+    if (selectedDay) return `已选 ${selectedDay}（点击取消）`;
+    if (trendData.startDay && trendData.endDay) {
+      return `近 7 日 ${trendData.startDay} ~ ${trendData.endDay}`;
+    }
+    return "近 7 日";
+  }, [selectedDay, trendData.startDay, trendData.endDay]);
 
   const queryFilteredEntries = useMemo(() => {
     const term = query.trim().toLowerCase();
+    const actTerm = actionFilter.trim().toLowerCase();
+    const actorTerm = actorFilter.trim().toLowerCase();
     return data.entries.filter((e) => {
-      if (selectedDay && formatDayKey(e.at) !== selectedDay) {
+      if (selectedDay && formatIsoDayLocal(e.at) !== selectedDay) {
+        return false;
+      }
+      if (actTerm && !e.action.toLowerCase().includes(actTerm)) {
+        return false;
+      }
+      if (actorTerm && !e.actor.toLowerCase().includes(actorTerm)) {
         return false;
       }
       if (!term) return true;
@@ -165,7 +214,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
         detailText.includes(term)
       );
     });
-  }, [data.entries, query, selectedDay]);
+  }, [data.entries, query, actionFilter, actorFilter, selectedDay]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryKey, number> = {
@@ -258,8 +307,46 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
     [pagedEntries, safePage, activeView]
   );
 
+  const serverHasFilter = Boolean(
+    (data.q && data.q.trim()) ||
+      (typeof window !== "undefined" && window.location.search.length > 1)
+  );
+  const hasAnyFilter = Boolean(
+    (data.q && data.q.trim()) ||
+      query.trim() ||
+      actionFilter ||
+      actorFilter ||
+      categoryFilter !== "all" ||
+      statusFilter !== "all" ||
+      selectedDay
+  );
+
   const chips = useMemo<FilterChip[]>(() => {
     const list: FilterChip[] = [];
+    if (data.q && data.q.trim()) {
+      list.push({
+        label: "关键词",
+        value: data.q.trim(),
+        valueTone: "accent",
+        removable: true,
+      });
+    }
+    if (actionFilter) {
+      list.push({
+        label: "动作",
+        value: actionFilter,
+        valueTone: "accent",
+        removable: true,
+      });
+    }
+    if (actorFilter) {
+      list.push({
+        label: "操作者",
+        value: actorFilter,
+        valueTone: "accent",
+        removable: true,
+      });
+    }
     if (categoryFilter !== "all") {
       list.push({
         label: "类别",
@@ -290,20 +377,53 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
       });
     }
     return list;
-  }, [categoryFilter, statusFilter, selectedDay]);
-
-  const handleChipRemove = (_index: number, chip: FilterChip) => {
-    if (chip.label === "类别") setCategoryFilter("all");
-    if (chip.label === "状态") setStatusFilter("all");
-    if (chip.label === "日期") setSelectedDay("");
-    setPage(1);
-  };
+  }, [data.q, actionFilter, actorFilter, categoryFilter, statusFilter, selectedDay]);
 
   const resetAllFilters = () => {
     setQuery("");
+    setActionFilter("");
+    setActorFilter("");
     setCategoryFilter("all");
     setStatusFilter("all");
     setSelectedDay("");
+    setPage(1);
+    if (serverHasFilter) {
+      window.location.assign("/admin/audit");
+    }
+  };
+
+  const submitServerSearch = () => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      if (actionFilter || actorFilter) {
+        const params = new URLSearchParams();
+        if (actionFilter) params.set("action", actionFilter);
+        if (actorFilter) params.set("actor", actorFilter);
+        window.location.assign(`/admin/audit?${params.toString()}`);
+        return;
+      }
+      if (serverHasFilter) {
+        window.location.assign("/admin/audit");
+      }
+      return;
+    }
+    if (searchFormRef.current) {
+      searchFormRef.current.submit();
+    } else {
+      window.location.assign(`/admin/audit?q=${encodeURIComponent(trimmed)}`);
+    }
+  };
+
+  const handleChipRemove = (_index: number, chip: FilterChip) => {
+    if (chip.label === "关键词") {
+      resetAllFilters();
+      return;
+    }
+    if (chip.label === "动作") setActionFilter("");
+    if (chip.label === "操作者") setActorFilter("");
+    if (chip.label === "类别") setCategoryFilter("all");
+    if (chip.label === "状态") setStatusFilter("all");
+    if (chip.label === "日期") setSelectedDay("");
     setPage(1);
   };
 
@@ -359,24 +479,39 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
           method="get"
           action="/admin/audit"
           onSubmit={(e) => {
-            if (!searchFormRef.current) e.preventDefault();
+            e.preventDefault();
+            submitServerSearch();
           }}
         >
-          <input type="hidden" name="q" value={query} />
-          <FilterToolbar
-            chips={chips}
-            searchValue={query}
-            searchPlaceholder="按用户名 / 动作 / 对象 / IP 过滤"
-            actionLabel="过滤"
-            actionIcon="search"
-            onChipRemove={handleChipRemove}
-            onSearch={(val) => {
-              setQuery(val);
-              setPage(1);
-            }}
-            onAction={() => searchFormRef.current?.submit()}
-            className="!border-[var(--line)] !bg-[var(--paper-raised)]"
-          />
+          <input type="hidden" name="q" value={query.trim()} />
+          <div className="flex flex-col gap-2 rounded-2xl border border-[var(--line)] bg-[var(--paper-raised)] p-3 shadow-[var(--shadow)] sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1">
+              <FilterToolbar
+                chips={chips}
+                searchValue={query}
+                searchPlaceholder="按用户名 / 动作 / 对象 / IP 过滤"
+                actionLabel="过滤"
+                actionIcon="search"
+                onChipRemove={handleChipRemove}
+                onSearch={(val) => {
+                  setQuery(val);
+                  setPage(1);
+                }}
+                onAction={submitServerSearch}
+                className="!border-0 !bg-transparent !p-0 !shadow-none"
+              />
+            </div>
+            {hasAnyFilter && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-1 self-end rounded-xl border border-[var(--line-2)] bg-[var(--paper)] px-3 text-xs font-medium text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--ink)] sm:self-auto"
+              >
+                <UiIcon name="x" size={12} />
+                <span>重置筛选</span>
+              </button>
+            )}
+          </div>
         </form>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -389,6 +524,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
               setCategoryFilter(id as CategoryKey);
               setPage(1);
             }}
+            className="max-w-full overflow-x-auto"
           />
           <span className="tabular text-xs text-[var(--ink-3)]">
             命中 {filteredEntries.length} / {data.entries.length} 条记录
@@ -400,16 +536,8 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
             <EmptyState
               icon="history"
               title="暂无记录"
-              description={
-                query || categoryFilter !== "all" || statusFilter !== "all" || selectedDay
-                  ? "没有匹配的审计条目"
-                  : "还没有任何管理操作"
-              }
-              actionLabel={
-                query || categoryFilter !== "all" || statusFilter !== "all" || selectedDay
-                  ? "清除筛选"
-                  : undefined
-              }
+              description={hasAnyFilter ? "没有匹配的审计条目" : "还没有任何管理操作"}
+              actionLabel={hasAnyFilter ? "重置筛选" : undefined}
               onAction={resetAllFilters}
             />
           </div>
@@ -417,19 +545,28 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
           <div className="space-y-4">
             <AuditLogTable
               title="安全与管理事件"
-              trend={trend}
+              filters={[{ label: "时间窗口", value: activeTrendLabel }]}
+              trend={trendData.points}
               filterTabs={statusFilterTabs}
               activeFilterTab={statusFilter}
               views={["事件明细", "摘要视图"]}
               activeView={activeView}
               events={auditEvents}
+              totalCount={filteredEntries.length}
+              onFilterClick={() => {
+                if (selectedDay) {
+                  setSelectedDay("");
+                  setPage(1);
+                }
+              }}
               onFilterTabChange={(tabId) => {
                 setStatusFilter(tabId as StatusFilterKey);
                 setPage(1);
               }}
               onViewChange={(view) => setActiveView(view)}
               onTrendClick={(point) => {
-                setSelectedDay((prev) => (prev === point.label ? "" : point.label));
+                const fullDay = trendData.dayKeyByLabel.get(point.label) || point.label;
+                setSelectedDay((prev) => (prev === fullDay ? "" : fullDay));
                 setPage(1);
               }}
               onEventClick={(ev) => {

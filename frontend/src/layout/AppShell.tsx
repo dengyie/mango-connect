@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FluidContourBackdrop } from "../components/awesome-ui/FluidContourBackdrop";
 import { SideNav, type SideNavGroup } from "../components/awesome-ui/SideNav";
-import { StatusIndicator } from "../components/awesome-ui/StatusIndicator";
 import { ThemeToggle } from "../components/awesome-ui/ThemeToggle";
 import { SideDrawer } from "../components/awesome-ui/SideDrawer";
 import { BottomTabBar, type BottomTab } from "../components/awesome-ui/BottomTabBar";
@@ -212,9 +211,6 @@ const AppShellInner: React.FC<AppShellProps> = ({
     <div className="flex h-full flex-col gap-5">
       <div className="flex flex-col gap-3 px-1">
         {!inDrawer && renderBrand()}
-        <div>
-          <StatusIndicator status="online" label="服务在线" />
-        </div>
         <button
           type="button"
           onClick={() => {
@@ -292,7 +288,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
           </header>
 
           <main
-            className={`mx-auto px-5 pt-7 sm:px-8 lg:px-10 lg:py-9 ${
+            className={`mx-auto px-4 pt-6 sm:px-8 lg:px-10 lg:py-9 ${
               authed ? "pb-24 lg:pb-12" : "pb-12"
             } ${narrow ? "max-w-[680px]" : "max-w-[1140px]"}`}
           >

@@ -59,7 +59,7 @@ export const Pagination: React.FC<PaginationProps> = ({
     <button
       type="button"
       aria-label={label}
-      disabled={target < 1 || target > pageCount}
+      disabled={target < 1 || target > pageCount || target === page}
       onClick={() => go(target)}
       className={`${BASE} text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]`}
     >

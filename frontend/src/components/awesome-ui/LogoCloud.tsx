@@ -17,21 +17,13 @@ export interface LogoCloudProps {
   className?: string;
 }
 
-const DEFAULT_LOGOS: LogoItem[] = [
-  { name: "Acme Corp" },
-  { name: "Globex" },
-  { name: "Initech" },
-  { name: "Umbrella" },
-  { name: "Stark Industries" },
-  { name: "Wayne Enterprises" },
-];
-
 export const LogoCloud: React.FC<LogoCloudProps> = ({
-  kicker = "Trusted by teams at",
-  logos = DEFAULT_LOGOS,
+  kicker,
+  logos = [],
   className = "",
 }) => {
   const list = Array.isArray(logos) ? logos : [];
+  if (list.length === 0) return null;
 
   return (
     <div data-logocloud className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface-2)]/55 p-6 shadow-[var(--shadow)] ${className}`}>

@@ -22,6 +22,7 @@ const RevealInner: React.FC<RevealPageProps> = ({ data }) => {
   const { pushToast } = useToast();
   const [copied, setCopied] = useState(false);
   const backHref = data.back || "/dashboard";
+  const backLabel = backHref.trim().startsWith("/admin") ? "返回管理后台" : "返回用户中心";
 
   const steps: StepperStep[] = [
     {
@@ -60,7 +61,7 @@ const RevealInner: React.FC<RevealPageProps> = ({ data }) => {
         <PageHeader
           title="订阅链接已生成"
           description="请及时复制保存或扫码导入；旧链接已失效，之后也可随时在用户中心查看。"
-          actions={[{ label: "返回用户中心", icon: "arrow-left", variant: "secondary" }]}
+          actions={[{ label: backLabel, icon: "arrow-left", variant: "secondary" }]}
           onAction={() => window.location.assign(backHref)}
         />
       </div>
@@ -79,7 +80,7 @@ const RevealInner: React.FC<RevealPageProps> = ({ data }) => {
         variant="card"
         intensity="light"
         interactive={false}
-        className="!border-[var(--line)] !bg-[var(--surface)]/90 !p-6"
+        className="!rounded-2xl !border-[var(--line)] !bg-[var(--surface)]/90 !p-6"
       >
         <div className="select-text space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">

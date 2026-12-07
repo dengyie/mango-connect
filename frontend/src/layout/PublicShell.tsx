@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FluidContourBackdrop } from "../components/awesome-ui/FluidContourBackdrop";
 import { Navbar, type NavbarLink } from "../components/awesome-ui/Navbar";
 import { FooterSection, type FooterColumn } from "../components/awesome-ui/FooterSection";
-import { StatusIndicator } from "../components/awesome-ui/StatusIndicator";
 import { ThemeToggle } from "../components/awesome-ui/ThemeToggle";
 import { SideDrawer } from "../components/awesome-ui/SideDrawer";
 import { CommandPalette, type CommandItem } from "../components/awesome-ui/CommandPalette";
@@ -200,22 +199,19 @@ const PublicShellInner: React.FC<PublicShellProps> = ({
   }, []);
 
   const brandNode = (
-    <div className="flex items-center gap-3">
-      <a
-        href="/"
-        className="inline-flex items-center gap-2.5 text-[15px] font-bold tracking-tight text-[var(--ink)] hover:no-underline"
-      >
-        <img
-          src="/brand/mango-connect-mark.png"
-          alt=""
-          width={28}
-          height={28}
-          className="h-7 w-7 shrink-0 object-contain"
-        />
-        <span>mango-connect</span>
-      </a>
-      <StatusIndicator status="online" label="服务在线" className="hidden sm:inline-flex" />
-    </div>
+    <a
+      href="/"
+      className="inline-flex items-center gap-2.5 text-[15px] font-bold tracking-tight text-[var(--ink)] hover:no-underline"
+    >
+      <img
+        src="/brand/mango-connect-mark.png"
+        alt=""
+        width={28}
+        height={28}
+        className="h-7 w-7 shrink-0 object-contain"
+      />
+      <span>mango-connect</span>
+    </a>
   );
 
   const rightSlot = (
@@ -265,7 +261,7 @@ const PublicShellInner: React.FC<PublicShellProps> = ({
         />
       </header>
 
-      <main className="relative z-10 mx-auto w-full max-w-[1080px] flex-1 px-4 py-10 sm:px-8 sm:py-14">
+      <main className="relative z-10 mx-auto w-full max-w-[1080px] flex-1 px-4 py-8 sm:px-8 sm:py-12">
         {children}
       </main>
 
@@ -288,9 +284,6 @@ const PublicShellInner: React.FC<PublicShellProps> = ({
         description="受邀制私有订阅服务"
       >
         <div className="flex flex-col gap-3">
-          <div className="pb-2">
-            <StatusIndicator status="online" label="服务在线" />
-          </div>
           <nav className="flex flex-col gap-1">
             {navLinks.map((link) => (
               <a

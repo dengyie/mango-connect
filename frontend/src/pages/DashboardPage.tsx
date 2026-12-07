@@ -76,29 +76,48 @@ function resolveStatusBanner(reason: string): { tone: AlertBannerTone; title: st
   }
 }
 
+const METER_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+
 function resolveMeterScale(bytes: number): { divisor: number; unit: string } {
-  if (bytes >= 1024 ** 3) return { divisor: 1024 ** 3, unit: "GB" };
-  if (bytes >= 1024 ** 2) return { divisor: 1024 ** 2, unit: "MB" };
-  if (bytes >= 1024) return { divisor: 1024, unit: "KB" };
-  return { divisor: 1, unit: "B" };
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return { divisor: 1, unit: "B" };
+  let idx = 0;
+  let value = n;
+  while (value >= 1024 && idx < METER_UNITS.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  return { divisor: 1024 ** idx, unit: METER_UNITS[idx] };
 }
 
-function triggerDownload(href: string): void {
-  const link = document.createElement("a");
-  link.href = href;
-  link.setAttribute("download", "");
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+function readOnboardingState(storageKey: string, fallback: Record<string, boolean>): Record<string, boolean> {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { ...fallback, ...(parsed as Record<string, boolean>) };
+    }
+  } catch {
+    // Ignore storage access failures in restricted environments.
+  }
+  return fallback;
+}
+
+function writeOnboardingState(storageKey: string, state: Record<string, boolean>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(state));
+  } catch {
+    // Ignore storage access failures in restricted environments.
+  }
 }
 
 const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
   const { pushToast } = useToast();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [regenSubmitting, setRegenSubmitting] = useState(false);
-  const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>({});
-  const regenFormRef = useRef<HTMLFormElement | null>(null);
-
   const { user } = data;
   const isAdmin = data.role === "admin" || user.role === "admin";
   const hasRestriction = Boolean(data.statusReason);
@@ -108,12 +127,28 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
   const usedBytes = Number(user.usedBytes) || 0;
   const hasQuota = quotaBytes > 0;
 
+  const onboardingStorageKey = `mango-connect:onboarding:${user.id || user.username}`;
+  const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>(() =>
+    readOnboardingState(onboardingStorageKey, {
+      "import-sub": Number(data.lastUsed) > 0 || usedBytes > 0,
+    })
+  );
+  const regenFormRef = useRef<HTMLFormElement | null>(null);
+
+  const updateCompletedSteps = (updater: (prev: Record<string, boolean>) => Record<string, boolean>) => {
+    setCompletedSteps((prev) => {
+      const next = updater(prev);
+      writeOnboardingState(onboardingStorageKey, next);
+      return next;
+    });
+  };
+
   const usageValue = hasQuota
     ? `${fmtBytes(usedBytes)} / ${fmtBytes(quotaBytes)}`
     : fmtBytes(usedBytes);
   const usageNote = hasQuota
     ? `本期剩余 ${fmtBytes(Math.max(0, quotaBytes - usedBytes))} · 已用 ${Math.min(100, Math.round((usedBytes / quotaBytes) * 100))}%`
-    : "不限量 · 本期累计用量";
+    : "无限流量 · 本期累计用量";
 
   const expireInfo = useMemo(() => {
     const expireTs = Number(user.expireTs) || 0;
@@ -127,7 +162,10 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
     };
   }, [user.expireTs]);
 
-  const meterScale = useMemo(() => resolveMeterScale(quotaBytes || usedBytes), [quotaBytes, usedBytes]);
+  const meterScale = useMemo(
+    () => resolveMeterScale(Math.max(quotaBytes, usedBytes)),
+    [quotaBytes, usedBytes]
+  );
   const meterUsed = Number((usedBytes / meterScale.divisor).toFixed(2));
   const meterLimit = Number((quotaBytes / meterScale.divisor).toFixed(2));
 
@@ -147,16 +185,27 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
   }, [data.cycleStart, data.nextReset]);
 
   const activityRings: ActivityRing[] = useMemo(() => {
-    const quotaGoal = hasQuota ? meterLimit : Math.max(1, Math.ceil(meterUsed * 1.25) || 10);
+    const quotaRing: ActivityRing = hasQuota
+      ? {
+          id: "quota",
+          label: "本期已用流量",
+          value: meterUsed,
+          goal: meterLimit,
+          unit: meterScale.unit,
+          tone: "accent",
+        }
+      : {
+          id: "quota",
+          label: "本期已用流量",
+          value: meterUsed,
+          goal: 0,
+          unit: meterScale.unit,
+          tone: "accent",
+          unlimited: true,
+          statusLabel: "无限流量",
+        };
     return [
-      {
-        id: "quota",
-        label: "本期已用流量",
-        value: meterUsed,
-        goal: quotaGoal,
-        unit: meterScale.unit,
-        tone: "accent",
-      },
+      quotaRing,
       {
         id: "cycle",
         label: "当月周期进度",
@@ -169,9 +218,11 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
         id: "nodes",
         label: "分享节点覆盖",
         value: data.nodeCount,
-        goal: Math.max(1, data.nodeCount),
+        goal: 0,
         unit: "个",
         tone: "emerald",
+        unlimited: true,
+        statusLabel: "可用节点",
       },
     ];
   }, [hasQuota, meterLimit, meterUsed, meterScale.unit, cycleMetrics, data.nodeCount]);
@@ -181,6 +232,8 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
       FORMAT_ITEMS.map((item) => ({
         name: item.name,
         path: `/sub/download?fmt=${item.fmt}`,
+        href: `/sub/download?fmt=${item.fmt}`,
+        download: true,
         kind: item.kind,
         kindTone: item.kindTone,
         icon: item.icon,
@@ -195,7 +248,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
     const ok = await copyText(data.subUrl);
     if (ok) {
       pushToast("订阅链接已复制", "success");
-      setCompletedSteps((prev) => ({ ...prev, "import-sub": true }));
+      updateCompletedSteps((prev) => ({ ...prev, "import-sub": true }));
     } else {
       pushToast("复制失败，请手动复制订阅链接", "error");
     }
@@ -229,12 +282,12 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
   );
 
   const handleToggleOnboarding = (task: OnboardingTask) => {
-    setCompletedSteps((prev) => ({ ...prev, [task.id]: !prev[task.id] }));
+    updateCompletedSteps((prev) => ({ ...prev, [task.id]: !prev[task.id] }));
   };
 
   const handleOnboardingAction = (task: OnboardingTask) => {
     if (task.id === "install-client") {
-      setCompletedSteps((prev) => ({ ...prev, "install-client": true }));
+      updateCompletedSteps((prev) => ({ ...prev, "install-client": true }));
       window.location.assign("/clients");
       return;
     }
@@ -243,7 +296,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
       return;
     }
     if (task.id === "check-nodes") {
-      setCompletedSteps((prev) => ({ ...prev, "check-nodes": true }));
+      updateCompletedSteps((prev) => ({ ...prev, "check-nodes": true }));
       window.location.assign("/nodes");
     }
   };
@@ -276,8 +329,8 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
           </>
         }
         stats={[
-          { label: "分享节点", value: <AnimatedCounter target={data.nodeCount} suffix=" 个" /> },
           { label: "最近拉取", value: fmtTs(data.lastUsed) },
+          { label: "订阅模式", value: data.subKind === "export" ? "30 天签名" : "长期令牌" },
         ]}
         actions={
           <nav aria-label="快捷入口" className="flex flex-wrap items-center gap-2">
@@ -351,7 +404,11 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
           label="分享节点"
           value={<AnimatedCounter target={data.nodeCount} suffix=" 个" />}
           icon="globe"
-          subtitle={`最近拉取 ${fmtTs(data.lastUsed)}`}
+          subtitle={
+            <a href="/nodes" className="font-semibold text-[var(--accent)] hover:underline">
+              查看节点连通性与延迟
+            </a>
+          }
         />
       </section>
 
@@ -371,9 +428,9 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
                 <UiIcon name="activity" size={17} />
               </span>
               <div>
-                <p className="text-xs font-semibold text-[var(--ink)]">不限量流量配额</p>
+                <p className="text-xs font-semibold text-[var(--ink)]">无限流量配额</p>
                 <p className="mt-0.5 text-xs text-[var(--ink-2)]">
-                  当前账户未设置月度流量上限，本期已累计使用 {fmtBytes(usedBytes)}。
+                  已用 {fmtBytes(usedBytes)} · 无限流量配额
                 </p>
               </div>
             </div>
@@ -442,28 +499,12 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
               </p>
             </div>
 
-            <div className="space-y-2.5 border-t border-[var(--line)] pt-5">
+            <div className="border-t border-[var(--line)] pt-5">
               <ResourceList
                 title="其他格式下载"
                 items={resourceItems}
-                onSelect={(item) => {
-                  if (item.path) triggerDownload(item.path);
-                }}
                 className="!shadow-none"
               />
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-[var(--ink-3)]">
-                <span>直链下载：</span>
-                {FORMAT_ITEMS.map((item) => (
-                  <a
-                    key={item.fmt}
-                    href={`/sub/download?fmt=${item.fmt}`}
-                    download
-                    className="font-medium text-[var(--ink-2)] transition-colors hover:text-[var(--accent)] hover:underline"
-                  >
-                    {item.name}
-                  </a>
-                ))}
-              </div>
             </div>
 
             <Accordion items={ACCORDION_ITEMS} className="!shadow-none" />
@@ -483,7 +524,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
             variant="card"
             intensity="light"
             interactive={false}
-            className="!border-[var(--line)] !bg-[var(--surface)]/90 !p-6"
+            className="!rounded-2xl !border-[var(--line)] !bg-[var(--surface)]/90 !p-6"
           >
             <div className="select-text space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">

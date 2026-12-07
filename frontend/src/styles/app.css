@@ -100,6 +100,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   font-family: var(--sans);
+  overflow-x: clip;
 }
 
 body {
@@ -110,6 +111,7 @@ body {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  overflow-x: clip;
 }
 
 .font-serif-display {
@@ -158,6 +160,20 @@ canvas.mc-backdrop {
 .table-wrap {
   overflow-x: auto;
   position: relative;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+}
+
+.mc-hero-glow {
+  background: radial-gradient(
+    ellipse 70% 55% at 50% 0%,
+    var(--accent-wash) 0%,
+    transparent 72%
+  );
+}
+
+.mc-accent-rule {
+  background: linear-gradient(90deg, var(--accent), transparent);
 }
 
 .endpoint p {

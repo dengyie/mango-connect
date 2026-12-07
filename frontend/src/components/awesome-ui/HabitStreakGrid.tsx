@@ -8,6 +8,8 @@ export interface HabitCell {
   /** 0 = none, 4 = strongest activity. */
   level: number;
   note?: string;
+  /** True for calendar-alignment padding slots outside the active window. */
+  placeholder?: boolean;
 }
 
 export interface HabitStreakGridProps {
@@ -18,6 +20,10 @@ export interface HabitStreakGridProps {
   streak?: number;
   /** Personal best, shown in the footer when provided. */
   best?: number;
+  /** Explicit reporting window length in days (excluding Monday-padding cells). */
+  windowDays?: number;
+  /** Explicit active day count override. */
+  activeDays?: number;
   weekdays?: string[];
   legend?: boolean;
   className?: string;
@@ -43,12 +49,23 @@ export const HabitStreakGrid: React.FC<HabitStreakGridProps> = ({
   label = "活跃日历",
   streak,
   best,
+  windowDays,
+  activeDays,
   weekdays = ["一", "", "三", "", "五", "", "日"],
   legend = true,
   className = "",
   onCellClick,
 }) => {
   if (!cells.length) return null;
+
+  const activeCount =
+    typeof activeDays === "number"
+      ? activeDays
+      : cells.filter((c) => !c.placeholder && clampLevel(c.level) > 0).length;
+  const summaryText =
+    typeof windowDays === "number"
+      ? `统计窗口 ${windowDays} 天 · 活跃 ${activeCount} 天`
+      : `活跃 ${activeCount} 天`;
 
   return (
     <section
@@ -60,7 +77,9 @@ export const HabitStreakGrid: React.FC<HabitStreakGridProps> = ({
           <h3 data-habit-label className="text-sm font-semibold tracking-tight text-[var(--ink)]">
             {label}
           </h3>
-          <p className="tabular text-[11px] text-[var(--ink-3)]">近 {cells.length} 天记录</p>
+          <p data-habit-summary className="tabular text-[11px] text-[var(--ink-3)]">
+            {summaryText}
+          </p>
         </div>
         {typeof streak === "number" && streak > 0 ? (
           <span
@@ -89,20 +108,30 @@ export const HabitStreakGrid: React.FC<HabitStreakGridProps> = ({
         <div
           data-habit-cells
           className="grid gap-[3px]"
-          style={{ gridTemplateRows: "repeat(7, 12px)", gridAutoFlow: "column" }}
+          style={{ gridTemplateRows: "repeat(7, minmax(12px, 1fr))", gridAutoFlow: "column" }}
         >
           {cells.map((cell) => {
+            if (cell.placeholder) {
+              return (
+                <span
+                  key={cell.date}
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 rounded-[3px] bg-transparent sm:h-3 sm:w-3"
+                />
+              );
+            }
             const level = clampLevel(cell.level);
+            const tip = `${cell.date} · 活跃度 ${level}/4${cell.note ? ` · ${cell.note}` : ""}`;
             return (
               <button
                 key={cell.date}
                 type="button"
                 data-habit-cell={cell.date}
                 data-habit-level={level}
-                title={`${cell.date}${cell.note ? ` · ${cell.note}` : ""}`}
-                aria-label={`${cell.date}: 强度 ${level} / 4${cell.note ? ` (${cell.note})` : ""}`}
+                title={tip}
+                aria-label={tip}
                 onClick={() => onCellClick?.(cell)}
-                className={`h-3 w-3 rounded-[3px] ${LEVEL_CLASS[level]} transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
+                className={`h-3.5 w-3.5 rounded-[3px] sm:h-3 sm:w-3 ${LEVEL_CLASS[level]} transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
               />
             );
           })}
