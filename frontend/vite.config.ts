@@ -16,6 +16,7 @@ const PAGE_CHUNK_NAMES: Record<string, string> = {
 };
 
 export default defineConfig({
+  base: '/static/ui/',
   plugins: [react(), tailwindcss()],
   build: {
     outDir: '../src/ui/static',
@@ -47,6 +48,15 @@ export default defineConfig({
           }
           if (id.includes('/src/components/globe/')) {
             return 'clash-globe';
+          }
+          if (
+            id.includes('/src/lib/') ||
+            id.includes('/src/layout/') ||
+            id.includes('/src/components/AppErrorBoundary.') ||
+            id.includes('/src/components/awesome-ui/') ||
+            id.includes('/src/components/BrandMark.')
+          ) {
+            return 'app-shared';
           }
           const pageMatch = id.match(/\/src\/pages\/([A-Za-z0-9]+)\.tsx$/);
           if (pageMatch && PAGE_CHUNK_NAMES[pageMatch[1]]) {

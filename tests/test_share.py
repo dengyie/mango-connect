@@ -3557,7 +3557,7 @@ class ClientsHttpTests(AccountHarness):
             headers={'Accept-Encoding': 'gzip, deflate'},
         )
         self.assertEqual(ch_status, 200)
-        self.assertEqual(ch_headers.get('Cache-Control'), 'no-cache')
+        self.assertEqual(ch_headers.get('Cache-Control'), 'private, no-cache')
         self.assertEqual(ch_headers.get('Content-Encoding'), 'gzip')
         self.assertEqual(ch_headers.get('Vary'), 'Accept-Encoding')
         ch_etag = ch_headers.get('ETag') or ''

@@ -284,7 +284,7 @@ class BaseShareHandler(BaseHTTPRequestHandler):
         raw, gz, etag = loaded
         cache = ('public, max-age=31536000, immutable'
                  if 'v=' in urlsplit(self.path).query
-                 else 'no-cache')
+                 else 'private, no-cache')
         inm = self.headers.get('If-None-Match') or ''
         if inm and _static_etag_matches(inm, etag):
             self._send(304, b'', headers={

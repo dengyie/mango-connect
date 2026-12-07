@@ -60,7 +60,14 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
-          if (!entry.isIntersecting || animatedRef.current) return;
+          if (animatedRef.current) return;
+          if (entry.boundingClientRect && entry.boundingClientRect.bottom <= 0) {
+            animatedRef.current = true;
+            observer.unobserve(entry.target);
+            setDisplayValue(target);
+            return;
+          }
+          if (!entry.isIntersecting) return;
           animatedRef.current = true;
           observer.unobserve(entry.target);
 
@@ -85,7 +92,7 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
           }, delay);
         });
       },
-      { threshold: 0.2 }
+      { threshold: 0.05, rootMargin: "120px 0px" }
     );
 
     observer.observe(el);

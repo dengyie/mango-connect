@@ -173,7 +173,7 @@ def _qr_targets(url: str) -> List[Tuple[str, str, str, str]]:
 
 def _page_preload_links(bootstrap_payload: Dict[str, Any]) -> str:
     """Emit modulepreload links matching the exact URLs fetched by app.js."""
-    candidates = ['chunk-vendor-react.js', 'chunk-ambient-backdrop.js']
+    candidates = ['chunk-vendor-react.js', 'chunk-app-shared.js', 'chunk-ambient-backdrop.js']
     page = str((bootstrap_payload or {}).get('page') or '')
     if re.match(r'^[a-z0-9-]+$', page):
         if page == 'landing':
