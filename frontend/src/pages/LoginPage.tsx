@@ -1,0 +1,128 @@
+import React from "react";
+import { FluidContourBackdrop } from "../components/awesome-ui/FluidContourBackdrop";
+import AuthSplitPanel from "../components/awesome-ui/AuthSplitPanel";
+import AmberEmbersBackdrop from "../components/awesome-ui/AmberEmbersBackdrop";
+import { AlertBanner } from "../components/awesome-ui/AlertBanner";
+import { FormField } from "../components/awesome-ui/FormField";
+import { UiIcon } from "../components/awesome-ui/UiIcon";
+import type { PageBootstrap } from "../types/bootstrap";
+
+export interface LoginPageProps {
+  data: Extract<PageBootstrap, { page: "login" }>;
+}
+
+export const LoginPage: React.FC<LoginPageProps> = ({ data }) => {
+  const brandTitle = data.brandName || "mango-connect";
+
+  return (
+    <div className="relative flex min-h-screen items-center justify-center bg-[var(--paper)] p-4 text-[var(--ink)] sm:p-6">
+      <FluidContourBackdrop
+        className="mc-backdrop pointer-events-none opacity-20 dark:opacity-15"
+        speed={0.014}
+        interactive={false}
+      />
+
+      <div className="relative z-10 w-full max-w-4xl overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--paper-raised)] shadow-[var(--shadow)]">
+        <AuthSplitPanel
+          mediaSide="left"
+          mediaBackground="cover"
+          mediaTitle={brandTitle}
+          mediaSubtitle="受邀制私有节点订阅 · 3x-ui 逐字节对齐 · 多格式客户端导出"
+          media={
+            <AmberEmbersBackdrop
+              className="pointer-events-none"
+              paused={false}
+              interactive
+            />
+          }
+          className="min-h-[540px]"
+        >
+          <div className="space-y-6">
+            <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/brand/mango-connect-mark.png"
+                  alt=""
+                  width={36}
+                  height={36}
+                  className="h-9 w-9 shrink-0 object-contain"
+                />
+                <span className="text-xs font-semibold tracking-wider uppercase text-[var(--ink-3)]">
+                  {brandTitle}
+                </span>
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)]">
+                登录
+              </h1>
+              <p className="text-xs leading-relaxed text-[var(--ink-2)]">
+                登录后管理订阅：查看用量与到期、一键导入客户端、重置密码。
+              </p>
+            </div>
+
+            {data.error ? (
+              <AlertBanner
+                tone="danger"
+                title="无法登录"
+                description={data.error}
+              />
+            ) : null}
+
+            <form method="post" action="/login" className="space-y-4">
+              <input type="hidden" name="csrf" value={data.csrf} />
+
+              <FormField label="用户名" htmlFor="f-user" required>
+                <input
+                  id="f-user"
+                  name="username"
+                  type="text"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  defaultValue={data.username}
+                  autoFocus={!data.username}
+                  placeholder="请输入受邀用户名"
+                  className="w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-3)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
+                />
+              </FormField>
+
+              <FormField label="密码" htmlFor="f-pass" required>
+                <input
+                  id="f-pass"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  autoFocus={Boolean(data.username)}
+                  placeholder="请输入密码"
+                  className="w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-3)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
+                />
+              </FormField>
+
+              <button
+                type="submit"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
+              >
+                <UiIcon name="log-in" size={16} />
+                <span>登录</span>
+              </button>
+            </form>
+
+            <div className="flex items-center justify-between border-t border-[var(--line)] pt-4 text-xs text-[var(--ink-3)]">
+              <span>受邀访问 · 未授权将被拒绝</span>
+              <a
+                href="/"
+                className="inline-flex items-center gap-1 font-medium text-[var(--accent-ink)] hover:underline"
+              >
+                <UiIcon name="arrow-left" size={13} />
+                <span>返回首页</span>
+              </a>
+            </div>
+          </div>
+        </AuthSplitPanel>
+      </div>
+    </div>
+  );
+};
+
+export default LoginPage;

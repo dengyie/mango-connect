@@ -31,6 +31,12 @@ _CSP = (
 
 _TOKEN_IN_PATH = re.compile(r'(/(?:sub|info)/)([^?\s]+)')
 
+_STATIC_UI_DIR = Path(__file__).resolve().parent.parent / 'ui' / 'static'
+_STATIC_UI_TYPES = {
+    'app.js': 'application/javascript; charset=utf-8',
+    'app.css': 'text/css; charset=utf-8',
+}
+
 
 def _html_security_headers() -> list:
     """Headers for HTML faces (defense-in-depth on top of the fully
@@ -183,6 +189,21 @@ class BaseShareHandler(BaseHTTPRequestHandler):
             return
         self._send(200, body, ctype='image/png',
                    headers={'Cache-Control': 'public, max-age=86400, immutable'})
+
+    def _serve_static_ui(self, filename: str) -> None:
+        ctype = _STATIC_UI_TYPES.get(filename)
+        if not ctype:
+            self._send(404, b'{"error":"not found"}')
+            return
+        try:
+            body = (_STATIC_UI_DIR / filename).read_bytes()
+        except OSError:
+            self._send(404, b'{"error":"not found"}')
+            return
+        cache = ('public, max-age=31536000, immutable'
+                 if 'v=' in urlsplit(self.path).query
+                 else 'public, max-age=300')
+        self._send(200, body, ctype=ctype, headers={'Cache-Control': cache})
 
     def _serve_health(self) -> None:
         """Unauthenticated liveness probe for supervisor/CF checks: public

@@ -28,6 +28,27 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+_STATIC_UI_DIR = Path(__file__).resolve().parent.parent / 'src' / 'ui' / 'static'
+
+
+def _parse_bootstrap(tc: unittest.TestCase, html_text: str) -> dict:
+    """Validate SSR shell references and parse embedded #mc-bootstrap JSON."""
+    tc.assertIn('id="mc-root"', html_text)
+    tc.assertIn('id="mc-bootstrap"', html_text)
+    tc.assertRegex(html_text, r'href="/static/ui/app\.css\?v=[0-9a-f]+"')
+    tc.assertRegex(html_text, r'src="/static/ui/app\.js\?v=[0-9a-f]+"')
+    m = re.search(
+        r'<script id="mc-bootstrap" type="application/json">(.*?)</script>',
+        html_text,
+        re.S,
+    )
+    tc.assertIsNotNone(m, 'SSR HTML must embed #mc-bootstrap JSON payload')
+    data = json.loads(m.group(1))
+    tc.assertIsInstance(data, dict)
+    tc.assertIn('page', data)
+    return data
+
+
 
 def node(name, ntype='vless', **extra):
     p = {'name': name, 'type': ntype, 'server': '1.2.3.4', 'port': 443}
@@ -530,10 +551,15 @@ class HomePageTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('mango-connect', body)
         self.assertNotIn('mango-share', body)  # visible brand fully renamed
-        # must not leak: token store, node names, mesh topology, internal paths
+        # must not leak: token store, node names, mesh topology, internal paths, authed CTAs
         for banned in ('token_sha256', '[自建]', 'EasyTier', '10.144.144.', '/personal',
-                       'SECRET-', 'share-nodes'):
+                       'SECRET-', 'share-nodes', '/clients', '进入用户中心'):
             self.assertNotIn(banned, body)
+        boot = _parse_bootstrap(self, body)
+        self.assertEqual(boot['page'], 'landing')
+        self.assertEqual(boot['role'], 'anon')
+        self.assertIsInstance(boot['nodeCount'], int)
+        self.assertIsInstance(boot['regions'], list)
 
     def test_brand_asset_get_and_head(self):
         import urllib.request
@@ -554,9 +580,13 @@ class HomePageTests(unittest.TestCase):
         import re as _re
         import subprocess
         import server as _srv
-        import users as _us
         body = _srv.pages.landing_page(
             3, [{'region': '美国', 'flag': '🇺🇸', 'count': 3}], role='anon')
+        boot = _parse_bootstrap(self, body)
+        self.assertEqual(boot['page'], 'landing')
+        self.assertEqual(boot['role'], 'anon')
+        self.assertEqual(boot['nodeCount'], 3)
+        self.assertEqual(boot['regions'], [{'region': '美国', 'count': 3, 'flag': '🇺🇸'}])
         scripts = _re.findall(r'<script>(.*?)</script>', body, _re.S)
         self.assertTrue(scripts, 'landing page must carry its scripts')
         for i, sc in enumerate(scripts):
@@ -573,26 +603,30 @@ class HomePageTests(unittest.TestCase):
                 os.unlink(path)
 
     def test_home_landing_contract(self):
-        # landing joins the app shell: one-sentence hero, public region
-        # badges, role-aware sidebar, old anchor/import flow gone
+        # landing joins the app shell: bootstrap payload + role-aware CTAs,
+        # old anchor/import flow gone
         import server as srv_mod
         self.assertFalse(hasattr(srv_mod.Handler, '_HOME_HTML'),
                          '_HOME_HTML must be gone (landing is SSR pages now)')
         status, body = self._get('/')
         self.assertEqual(status, 200)
         text = body  # HomePageTests._get already decodes
-        self.assertIn('受邀制节点订阅', text)
-        self.assertIn('region-badge', text)
-        # anonymous: CTAs point to login, not the user center
+        boot = _parse_bootstrap(self, text)
+        self.assertEqual(boot['page'], 'landing')
+        self.assertEqual(boot['role'], 'anon')
+        self.assertEqual(boot['logoutCsrf'], '')
+        self.assertEqual(boot['formatCount'], 5)
+        self.assertIsInstance(boot['nodeCount'], int)
+        self.assertIsInstance(boot['regions'], list)
+        self.assertTrue(boot['clients'])
+        # anonymous: CTAs point to login, not the user center or /clients
         self.assertNotIn('进入用户中心', text)
-        self.assertIn('href="/login"', text)
-        self.assertIn('联系分享者', text)
+        self.assertNotIn('/clients', text)
+        self.assertNotIn('mango-share', text)
         # old homepage sections/flow must be gone
         for gone in ('导入你的订阅', 'sub-url', 'copy-url', '仅本地处理',
                      'id="steps"', 'id="regions"', 'side-nav-group">{item('):
             self.assertNotIn(gone, text)
-        # role-aware CTAs are server-side; anonymous sees 登录 CTA
-        self.assertIn('href="/login">登录', text)
 
     def test_unknown_path_still_404_json(self):
         import urllib.error
@@ -601,9 +635,13 @@ class HomePageTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, 404)
 
     def test_home_links_to_login(self):
-        # accounts feature: the landing page must expose the login face
+        # accounts feature: the landing page bootstrap + React bundle expose /login
         _, body = self._get('/')
-        self.assertIn('href="/login"', body)
+        boot = _parse_bootstrap(self, body)
+        self.assertEqual(boot['page'], 'landing')
+        self.assertEqual(boot['role'], 'anon')
+        app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('/login', app_js)
 
 
 class ConverterRuleTests(unittest.TestCase):
@@ -1312,11 +1350,14 @@ class AccountHarness(unittest.TestCase):
         status, _, body = self._req('/admin/users', data=data.encode(),
                                     headers=self._auth(admin_ck))
         self.assertEqual(status, 200)
-        self.assertIn('新订阅链接已生成', body.decode())
-        import re
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'reveal')
+        self.assertIn('/sub/', boot['url'])
         m = re.search(rb'/sub/([A-Za-z0-9_-]+)', body)
         self.assertTrue(m, 'reveal page must show the full URL once')
-        return m.group(1).decode()
+        tok = m.group(1).decode()
+        self.assertTrue(boot['url'].endswith('/sub/' + tok))
+        return tok
 
     def _demo(self):
         return self.us.find_by_username(self.us.load(self.us.users_file()), 'demo1')
@@ -1333,8 +1374,14 @@ class AccountHttpTests(AccountHarness):
     def test_login_page_sets_csrf(self):
         status, headers, body = self._req('/login')
         self.assertEqual(status, 200)
-        self.assertIn('mango_csrf', self._cookies(headers))
-        self.assertIn('<form method="post" action="/login">', body.decode())
+        csrf = self._cookies(headers)['mango_csrf']
+        html = body.decode()
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['page'], 'login')
+        self.assertEqual(boot['csrf'], csrf)
+        self.assertEqual(boot['error'], '')
+        self.assertEqual(boot['username'], '')
+        self.assertNotIn('/clients', html)
 
     def test_login_requires_csrf_and_valid_password(self):
         _, headers, _ = self._req('/login')
@@ -1345,7 +1392,10 @@ class AccountHttpTests(AccountHarness):
             '/login', data=f'username=admin1&password=nope12345&csrf={csrf}'.encode(),
             headers={'Cookie': f'mango_csrf={csrf}'})
         self.assertEqual(status, 401)
-        self.assertIn('用户名或密码错误', body.decode())
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'login')
+        self.assertEqual(boot['username'], 'admin1')
+        self.assertIn('用户名或密码错误', boot['error'])
 
     def test_login_lockout_after_threshold(self):
         import users as us
@@ -1357,7 +1407,9 @@ class AccountHttpTests(AccountHarness):
             '/login', data=f'username=admin1&password=adminpass1&csrf={csrf}'.encode(),
             headers={'Cookie': f'mango_csrf={csrf}'})
         self.assertEqual(status, 429)
-        self.assertIn('临时锁定', body.decode())
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'login')
+        self.assertIn('临时锁定', boot['error'])
 
     def test_dashboard_requires_session(self):
         status, headers, _ = self._req('/dashboard')
@@ -1369,11 +1421,16 @@ class AccountHttpTests(AccountHarness):
         status, headers, body = self._req('/dashboard', headers=self._auth(ck))
         self.assertEqual(status, 200)
         self.assertEqual(headers.get('Cache-Control'), 'no-store')
-        text = body.decode()
-        self.assertIn('admin1', text)
-        self.assertIn('订阅链接', text)
-        self.assertIn('重置订阅链接', text)
-        self.assertIn('/dashboard/password', text)
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'dashboard')
+        self.assertEqual(boot['user']['username'], 'admin1')
+        self.assertTrue(boot['csrf'])
+        self.assertEqual(boot['subKind'], 'token')
+        self.assertIn('/sub/', boot['subUrl'])
+        self.assertEqual(len(boot['qrTargets']), 7)
+        self.assertEqual(len(boot['clientLinks']), 6)
+        for secret_key in ('password_hash', 'token_sha256', 'session_epoch'):
+            self.assertNotIn(secret_key, boot['user'])
 
     def test_tampered_session_redirects(self):
         status, headers, _ = self._req(
@@ -1382,17 +1439,16 @@ class AccountHttpTests(AccountHarness):
 
     def test_logout_from_home_landing_succeeds(self):
         # Regression: the authed landing page shares the app-shell sidebar
-        # with the other pages; its logout form must embed the session CSRF
+        # with the other pages; its bootstrap must embed the session CSRF
         # pair or POST /logout fails double-submit validation (403).
         ck, csrf = self._login()
         status, headers, body = self._req('/', headers=self._auth(ck))
         self.assertEqual(status, 200)
-        text = body.decode()
-        self.assertIn('<form method="post" action="/logout">', text)
-        import re as _re
-        m = _re.search(r'action="/logout">\s*<input type="hidden" name="csrf" value="([^"]*)"', text)
-        self.assertTrue(m, 'logout form must carry a csrf field')
-        self.assertEqual(m.group(1), csrf, 'landing logout csrf must match session pair')
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'landing')
+        self.assertEqual(boot['role'], 'admin')
+        self.assertIsInstance(boot['nodeCount'], int)
+        self.assertEqual(boot['logoutCsrf'], csrf, 'landing logout csrf must match session pair')
         status, headers, _ = self._req(
             '/logout', data=f'csrf={csrf}'.encode(), headers=self._auth(ck))
         self.assertEqual(status, 303, 'logout from landing must redirect to /login')
@@ -1481,9 +1537,11 @@ class AccountHttpTests(AccountHarness):
             data=f'csrf={csrf}&action=regen-token&value='.encode(),
             headers=self._auth(ck))
         self.assertEqual(status, 200)
-        self.assertIn('新订阅链接已生成', body.decode())
-        import re
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'reveal')
+        self.assertIn('新订阅', boot['titleNote'])
         new_token = re.search(rb'/sub/([A-Za-z0-9_-]+)', body).group(1).decode()
+        self.assertTrue(boot['url'].endswith('/sub/' + new_token))
         self.assertNotEqual(new_token, old_token)
         self.assertEqual(self._req(f'/sub/{old_token}')[0], 401)  # old revoked
         self.assertEqual(self._req(f'/sub/{new_token}')[0], 200)
@@ -1495,32 +1553,39 @@ class AccountHttpTests(AccountHarness):
             '/dashboard/regen-token', data=f'csrf={csrf}'.encode(),
             headers=self._auth(ck))
         self.assertEqual(status, 200)
-        self.assertIn('/sub/', body.decode())
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'reveal')
+        self.assertEqual(boot['back'], '/dashboard')
+        self.assertIn('/sub/', boot['url'])
         admin = self.us.find_by_username(self.us.load(self.us.users_file()), 'admin1')
         self.assertTrue(admin['token_id'],
                         'dashboard regen binds a token to the logged-in user')
 
     def test_dashboard_shows_and_resets_sub_link(self):
-        import re
         ck, csrf = self._login()
         # admin-created user: the derived link is visible on their dashboard
         token = self._create_demo_user(ck, csrf)
         uck, ucsrf = self._login('demo1', 'demopass123')
         status, _, body = self._req('/dashboard', headers=self._auth(uck))
         self.assertEqual(status, 200)
-        self.assertIn(f'/sub/{token}', body.decode())
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'dashboard')
+        self.assertTrue(boot['subUrl'].endswith(f'/sub/{token}'))
         # reset: old link dies, new link is shown on the dashboard
         status, _, body = self._req('/dashboard/regen-token',
                                     data=f'csrf={ucsrf}'.encode(),
                                     headers=self._auth(uck))
         self.assertEqual(status, 200)
+        rev_boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(rev_boot['page'], 'reveal')
         new = re.search(rb'/sub/([A-Za-z0-9_-]+)', body).group(1).decode()
         self.assertNotEqual(new, token)
         self.assertEqual(self._req(f'/sub/{token}')[0], 401)
         self.assertEqual(self._req(f'/sub/{new}')[0], 200)
         _, _, body = self._req('/dashboard', headers=self._auth(uck))
-        self.assertIn(f'/sub/{new}', body.decode())
-        self.assertNotIn(f'/sub/{token}', body.decode())
+        boot2 = _parse_bootstrap(self, body.decode())
+        self.assertTrue(boot2['subUrl'].endswith(f'/sub/{new}'))
+        self.assertNotIn(f'/sub/{token}', boot2['subUrl'])
 
     def test_dashboard_legacy_token_not_shown(self):
         ck, csrf = self._login()
@@ -1532,27 +1597,29 @@ class AccountHttpTests(AccountHarness):
         tk.save(tk.token_file(), recs)
         uck, _ = self._login('demo1', 'demopass123')
         _, _, body = self._req('/dashboard', headers=self._auth(uck))
-        html = body.decode()
-        self.assertIn('id="sub-url"', html)   # still gets a yml link
-        self.assertIn('旧版令牌', html)
-        import re, html as _h
-        url = _h.unescape(re.search(r'id="sub-url" readonly value="([^"]+)"', html).group(1))
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'dashboard')
+        self.assertEqual(boot['subKind'], 'export')  # still gets a signed export link
+        url = boot['subUrl']
+        self.assertTrue(url)
         path = url.split('://', 1)[-1].split('/', 1)[1]
         self.assertTrue(path.startswith('sub/export?'))
         self.assertEqual(self._req('/' + path)[0], 200)
 
     def test_dashboard_provisions_token_for_tokenless_account(self):
-        import re, html as _h
         ck, _ = self._login()   # admin1 has no token yet
         self.assertFalse(self.us.find_by_username(
             self.us.load(self.us.users_file()), 'admin1').get('token_id'))
         _, _, body = self._req('/dashboard', headers=self._auth(ck))
-        html = body.decode()
-        m = re.search(r'id="sub-url" readonly value="[^"]*/sub/([A-Za-z0-9_-]+)"', html)
-        self.assertTrue(m, 'token-less account gets a derived link on first visit')
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'dashboard')
+        self.assertEqual(boot['subKind'], 'token')
+        m = re.search(r'/sub/([A-Za-z0-9_-]+)$', boot['subUrl'])
+        self.assertIsNotNone(m, 'token-less account gets a derived link on first visit')
         self.assertEqual(self._req(f'/sub/{m.group(1)}')[0], 200)
         _, _, body2 = self._req('/dashboard', headers=self._auth(ck))
-        self.assertIn(f'/sub/{m.group(1)}', body2.decode(), 'stable across visits')
+        boot2 = _parse_bootstrap(self, body2.decode())
+        self.assertEqual(boot2['subUrl'], boot['subUrl'], 'stable across visits')
 
     def test_ingest_endpoint(self):
         _, node_token = tk.create_token(tk.nodes_file(), 'node-a')
@@ -1773,7 +1840,10 @@ class AccountHttpTests(AccountHarness):
         ck, _ = self._login()
         status, _, body = self._req('/admin', headers=self._auth(ck))
         self.assertEqual(status, 200)
-        self.assertIn('试用用户', body.decode())
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'admin')
+        self.assertTrue(any(u['username'] == 'demo1' and u['notes'] == '试用用户'
+                            for u in boot['users']))
 
     def test_cli_mutations_audited(self):
         import subprocess
@@ -1880,7 +1950,6 @@ class AccountHttpTests(AccountHarness):
                           'active sessions must not be re-issued every request')
 
     def test_dashboard_shows_last_fetch(self):
-        import re
         ck, csrf = self._login()
         # bind admin1's own token, then report a fetch for it
         status, _, _ = self._req('/dashboard/regen-token',
@@ -1891,30 +1960,41 @@ class AccountHttpTests(AccountHarness):
         tk.touch(rec, tk.token_file())
         status, _, body = self._req('/dashboard', headers=self._auth(ck))
         self.assertEqual(status, 200)
-        self.assertIn('最后拉取', body.decode())
-        self.assertRegex(body.decode(), r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}')
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'dashboard')
+        self.assertGreater(boot['lastUsed'], 0)
 
     def test_app_shell_menu_and_backdrop(self):
         ck, _ = self._login()
         status, _, d_bytes = self._req('/dashboard', headers=self._auth(ck))
+        self.assertEqual(status, 200)
         d = d_bytes.decode()
-        text = d
-        for part in ('app-layout', '<aside class="sidebar"', 'side-nav-button',
-                     'fluid-contour-backdrop', 'status-indicator',
-                     'mobile-menu-button', 'aria-current="page" href="/dashboard"',
-                     '退出登录'):
-            self.assertIn(part, text)
+        d_boot = _parse_bootstrap(self, d)
+        self.assertEqual(d_boot['page'], 'dashboard')
+        self.assertEqual(d_boot['role'], 'admin')
+        self.assertTrue(d_boot['logoutCsrf'])
+
         # menu is role-aware: admin group only for admins
         status, _, a = self._req('/admin', headers=self._auth(ck))
-        atext = a.decode()
-        self.assertIn('aria-current="page" href="/admin"', atext)
-        self.assertIn('审计流水', atext)
-        # inline JS stays parseable with the new drawer script
-        import re
+        self.assertEqual(status, 200)
+        a_boot = _parse_bootstrap(self, a.decode())
+        self.assertEqual(a_boot['page'], 'admin')
+        self.assertEqual(a_boot['role'], 'admin')
+        self.assertTrue(a_boot['logoutCsrf'])
+
+        app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
+        app_css = (_STATIC_UI_DIR / 'app.css').read_text(encoding='utf-8')
+        self.assertIn('审计流水', app_js)
+        self.assertIn('退出登录', app_js)
+        self.assertIn('mc-backdrop', app_js)
+        self.assertIn('.mc-backdrop', app_css)
+
+        # inline <script> (anti-FOUC theme resolver) stays parseable
         scripts = re.findall(r'<script>(.*?)</script>', d, re.S)
-        import subprocess, tempfile
+        self.assertTrue(scripts)
+        import subprocess, tempfile as _tf
         for sc in scripts:
-            f = tempfile.NamedTemporaryFile('w', suffix='.js', delete=False)
+            f = _tf.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8')
             try:
                 f.write(sc)
                 f.close()
@@ -1927,19 +2007,25 @@ class AccountHttpTests(AccountHarness):
                     pass
 
     def test_landing_role_aware(self):
-        # anonymous: 登录 CTA, no user-center entry
+        # anonymous: role='anon', no user-center entry or /clients link
         status, _, body = self._req('/')
         self.assertEqual(status, 200)
-        self.assertNotIn('进入用户中心', body.decode())
-        # authed: sidebar has site tabs, CTA enters the user center
+        anon_html = body.decode()
+        anon_boot = _parse_bootstrap(self, anon_html)
+        self.assertEqual(anon_boot['page'], 'landing')
+        self.assertEqual(anon_boot['role'], 'anon')
+        self.assertEqual(anon_boot['logoutCsrf'], '')
+        self.assertNotIn('进入用户中心', anon_html)
+        self.assertNotIn('/clients', anon_html)
+        # authed: role='admin', logoutCsrf set
         ck, _ = self._login()
         status, headers, body = self._req('/', headers=self._auth(ck))
         self.assertEqual(status, 200)
         self.assertEqual(headers.get('Cache-Control'), 'no-store')
-        text = body.decode()
-        self.assertIn('进入用户中心', text)
-        self.assertIn('用户管理', text)  # admin tab visible for admin
-        self.assertNotIn('href="/login">登录</a></li>', text)
+        authed_boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(authed_boot['page'], 'landing')
+        self.assertEqual(authed_boot['role'], 'admin')
+        self.assertTrue(authed_boot['logoutCsrf'])
 
     def test_export_link_dies_when_token_rotated(self):
         # 30-day link is safe only because resetting the subscription changes
@@ -2032,8 +2118,11 @@ class AccountHttpTests(AccountHarness):
         self.assertEqual(status, 200)
         text = body.decode()
         self.assertIn('节点现状', text)
-        self.assertIn('nodes-grid', text)
-        self.assertIn('aria-current="page" href="/nodes"', text)
+        boot = _parse_bootstrap(self, text)
+        self.assertEqual(boot['page'], 'nodes')
+        self.assertIsInstance(boot['nodes'], list)
+        self.assertIn('aligned', boot)
+        self.assertIn('alignedAt', boot)
         # no gateway running in the test env -> api 503 with error payload
         status, _, body = self._req('/nodes/api', headers=self._auth(ck))
         self.assertEqual(status, 503)
@@ -2043,13 +2132,27 @@ class AccountHttpTests(AccountHarness):
         ck, _ = self._login()
         status, _, d = self._req('/dashboard', headers=self._auth(ck))
         self.assertEqual(status, 200)
-        self.assertIn('data-mode="dark"', d.decode())
+        d_html = d.decode()
+        d_boot = _parse_bootstrap(self, d_html)
+        self.assertEqual(d_boot['page'], 'dashboard')
+        self.assertIn('localStorage', d_html)
         status, _, a = self._req('/admin', headers=self._auth(ck))
-        self.assertIn('data-mode="dark"', a.decode())
-        # login page: anti-flash resolver only, no toggle buttons
+        self.assertEqual(status, 200)
+        a_boot = _parse_bootstrap(self, a.decode())
+        self.assertEqual(a_boot['page'], 'admin')
+        app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('mango-connect-theme', app_js)
+        # login page: anti-flash resolver only, no data-mode="dark" in raw SSR HTML
         status, _, l = self._req('/login')
-        self.assertIn('localStorage', l.decode())
-        self.assertNotIn('data-mode="dark"', l.decode())
+        self.assertEqual(status, 200)
+        l_html = l.decode()
+        l_boot = _parse_bootstrap(self, l_html)
+        self.assertEqual(l_boot['page'], 'login')
+        self.assertTrue(l_boot['csrf'])
+        self.assertEqual(l_boot['error'], '')
+        self.assertEqual(l_boot['username'], '')
+        self.assertIn('localStorage', l_html)
+        self.assertNotIn('data-mode="dark"', l_html)
 
     def test_admin_search_filters_table(self):
         ck, csrf = self._login()
@@ -2058,8 +2161,15 @@ class AccountHttpTests(AccountHarness):
         us_mod.create_user(us_mod.users_file(), 'other', 'otherpass1')
         status, _, body = self._req('/admin?q=demo', headers=self._auth(ck))
         self.assertEqual(status, 200)
-        self.assertIn('demo1', body.decode())
-        self.assertNotIn('other</strong>', body.decode())
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['page'], 'admin')
+        self.assertEqual(boot['q'], 'demo')
+        names = [u['username'] for u in boot['users']]
+        self.assertIn('demo1', names)
+        self.assertNotIn('other', names)
+        for u in boot['users']:
+            for secret_key in ('password_hash', 'token_sha256', 'session_epoch'):
+                self.assertNotIn(secret_key, u)
 
     def test_audit_page_and_csv_export(self):
         ck, csrf = self._login()
@@ -2067,8 +2177,11 @@ class AccountHttpTests(AccountHarness):
         status, _, body = self._req('/admin/audit', headers=self._auth(ck))
         self.assertEqual(status, 200)
         text = body.decode()
-        self.assertIn('审计流水', text)
-        self.assertIn('user.create', text)
+        self.assertIn('审计', text)
+        boot = _parse_bootstrap(self, text)
+        self.assertEqual(boot['page'], 'audit')
+        self.assertEqual(boot['q'], '')
+        self.assertTrue(any(e['action'] == 'user.create' for e in boot['entries']))
         status, headers, body = self._req('/admin/audit/export', headers=self._auth(ck))
         self.assertEqual(status, 200)
         self.assertIn('text/csv', headers.get('Content-Type'))
@@ -2086,11 +2199,15 @@ class AccountHttpTests(AccountHarness):
         soon = int(_t.time()) + 3 * 86400
         self._update_demo(lambda r: r.update(expire_ts=soon))
         status, _, body = self._req('/admin', headers=self._auth(ck))
-        self.assertIn('7 天内到期', body.decode())
+        self.assertEqual(status, 200)
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual([u['username'] for u in boot['expiring']], ['demo1'])
         self._update_demo(lambda r: r.update(
             expire_ts=0, quota_bytes=1000, used_bytes=900))
         status, _, body = self._req('/admin', headers=self._auth(ck))
-        self.assertIn('85%', body.decode())
+        self.assertEqual(status, 200)
+        boot2 = _parse_bootstrap(self, body.decode())
+        self.assertEqual([u['username'] for u in boot2['nearQuota']], ['demo1'])
 
     def test_create_user_with_email(self):
         ck, csrf = self._login()
@@ -3193,26 +3310,38 @@ class ClientCatalogTests(unittest.TestCase):
     def test_clients_page_puts_visitor_platform_first(self):
         import pages
         html = pages.clients_page({'apps': {}}, role='user', logout_csrf='t', device='android')
-        self.assertLess(html.index('id="p-android"'), html.index('id="p-windows"'))
-        self.assertIn('class="chip is-active" href="#p-android"', html)
-        self.assertIn('Android 安装指引', html)
-        self.assertIn('已按你的设备置顶', html)
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['page'], 'clients')
+        self.assertEqual(boot['device'], 'android')
+        self.assertEqual(boot['platforms'][0]['key'], 'android')
         desk = pages.clients_page({'apps': {}}, role='user', logout_csrf='t')
-        self.assertLess(desk.index('id="p-windows"'), desk.index('id="p-android"'))
-        self.assertNotIn('is-active', desk.split('id="p-windows"')[0].split('chip-row')[-1])
-        self.assertNotIn('已按你的设备置顶', desk)
+        desk_boot = _parse_bootstrap(self, desk)
+        self.assertEqual(desk_boot['device'], '')
+        self.assertEqual(desk_boot['platforms'][0]['key'], 'windows')
 
     def test_clients_page_renders_mirror_and_fallback(self):
         import pages
         clean = self.c.sanitize_manifest(_fake_manifest(), _MIRROR_BASE)
         html = pages.clients_page(clean, mirror_enabled=True, role='user', logout_csrf='t')
-        self.assertIn(f'{_MIRROR_BASE}/clash-verge-rev/v2.5.10/Clash.Verge_2.5.10_x64-setup.exe', html)
-        self.assertIn('https://github.com/MetaCubeX/ClashMetaForAndroid/releases/latest', html)
-        self.assertIn('apps.apple.com', html)
-        self.assertIn('去用户中心导入', html)
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['page'], 'clients')
+        self.assertTrue(boot['mirrorEnabled'])
+        by_plat = {p['key']: p for p in boot['platforms']}
+        verge = next(a for a in by_plat['windows']['apps'] if a['key'] == 'clash-verge-rev')
+        self.assertEqual(
+            verge['files'][0]['mirror']['url'],
+            f'{_MIRROR_BASE}/clash-verge-rev/v2.5.10/Clash.Verge_2.5.10_x64-setup.exe',
+        )
+        cmfa = next(a for a in by_plat['android']['apps'] if a['key'] == 'cmfa')
+        self.assertEqual(
+            cmfa['releases_url'],
+            'https://github.com/MetaCubeX/ClashMetaForAndroid/releases/latest',
+        )
+        self.assertTrue(any('apps.apple.com' in (a.get('url') or '') for a in by_plat['ios']['apps']))
         bare = pages.clients_page({'apps': {}}, mirror_enabled=False, role='admin', logout_csrf='t')
+        bare_boot = _parse_bootstrap(self, bare)
+        self.assertFalse(bare_boot['mirrorEnabled'])
         self.assertNotIn(_MIRROR_BASE, bare)
-        self.assertIn('去用户中心导入', bare)
 
 
 class ClientMirrorScriptTests(unittest.TestCase):
@@ -3306,21 +3435,56 @@ class ClientsHttpTests(AccountHarness):
         self.assertEqual(headers.get('Location'), '/login')
         for path in ('/', '/login'):
             _, _, body = self._req(path)
-            self.assertNotIn('/clients', body.decode(), f'anonymous {path} must not link the download area')
+            raw = body.decode()
+            self.assertNotIn('/clients', raw, f'anonymous {path} must not link the download area')
+            _parse_bootstrap(self, raw)
         ck, _ = self._login()
         status, headers, body = self._req('/clients', headers=self._auth(ck))
         self.assertEqual(status, 200)
         html = body.decode()
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['page'], 'clients')
         self.assertIn('Clash Verge Rev', html)
-        self.assertIn('去用户中心导入', html)
         self.assertIn('no-store', headers.get('Cache-Control', ''))
         self.assertIn('Content-Security-Policy', headers)
         phone = dict(self._auth(ck), **{'User-Agent': 'Mozilla/5.0 (Linux; Android 14) Mobile'})
         _, _, body = self._req('/clients', headers=phone)
-        html = body.decode()
-        self.assertLess(html.index('id="p-android"'), html.index('id="p-windows"'))
+        phone_boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(phone_boot['device'], 'android')
+        self.assertEqual(phone_boot['platforms'][0]['key'], 'android')
         _, _, body = self._req('/', headers=self._auth(ck))
-        self.assertIn('href="/clients"', body.decode())
+        home_boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(home_boot['page'], 'landing')
+        self.assertEqual(home_boot['role'], 'admin')
+
+    def test_static_ui_assets_and_traversal(self):
+        for name, expected_ctype in (('app.js', 'javascript'), ('app.css', 'text/css')):
+            status, headers, body = self._req(f'/static/ui/{name}')
+            self.assertEqual(status, 200, name)
+            self.assertIn(expected_ctype, headers.get('Content-Type') or '')
+            self.assertEqual(headers.get('X-Content-Type-Options'), 'nosniff')
+            self.assertEqual(headers.get('X-Robots-Tag'), 'noindex, nofollow, noarchive')
+            self.assertGreater(len(body), 0)
+
+            h_status, h_headers, h_body = self._req(f'/static/ui/{name}', method='HEAD')
+            self.assertEqual(h_status, 200, name)
+            self.assertIn(expected_ctype, h_headers.get('Content-Type') or '')
+            self.assertEqual(h_headers.get('X-Content-Type-Options'), 'nosniff')
+            self.assertEqual(h_headers.get('X-Robots-Tag'), 'noindex, nofollow, noarchive')
+            self.assertEqual(int(h_headers.get('Content-Length') or 0), len(body))
+            self.assertEqual(h_body, b'')
+
+        v_status, v_headers, _ = self._req('/static/ui/app.js?v=abc')
+        self.assertEqual(v_status, 200)
+        self.assertIn('immutable', v_headers.get('Cache-Control') or '')
+
+        for bad_path in (
+            '/static/ui/../server.py',
+            '/static/ui/unknown.js',
+            '/static/ui/../../etc/passwd',
+        ):
+            b_status, _, _ = self._req(bad_path)
+            self.assertEqual(b_status, 404, bad_path)
 
     def test_health_reports_clients_mirror(self):
         status, _, body = self._req('/health')

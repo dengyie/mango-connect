@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -30,6 +31,27 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+_STATIC_UI_DIR = Path(__file__).resolve().parent.parent / 'src' / 'ui' / 'static'
+
+
+def _parse_bootstrap(tc: unittest.TestCase, html_text: str) -> dict:
+    """Validate SSR shell references and parse embedded #mc-bootstrap JSON."""
+    tc.assertIn('id="mc-root"', html_text)
+    tc.assertIn('id="mc-bootstrap"', html_text)
+    tc.assertRegex(html_text, r'href="/static/ui/app\.css\?v=[0-9a-f]+"')
+    tc.assertRegex(html_text, r'src="/static/ui/app\.js\?v=[0-9a-f]+"')
+    m = re.search(
+        r'<script id="mc-bootstrap" type="application/json">(.*?)</script>',
+        html_text,
+        re.S,
+    )
+    tc.assertIsNotNone(m, 'SSR HTML must embed #mc-bootstrap JSON payload')
+    data = json.loads(m.group(1))
+    tc.assertIsInstance(data, dict)
+    tc.assertIn('page', data)
+    return data
 
 
 class UsageUnitTest(unittest.TestCase):
@@ -407,12 +429,22 @@ class UsagePageUnitTests(unittest.TestCase):
         user = {'username': 'alice', 'role': 'user', 'quota_bytes': 10 ** 9,
                 'used_bytes': 700, 'reset_day': 1, 'cycle_start': self.now}
         html = pages.usage_page(user, 'c', 'alice', self._detail(), days=14)
-        self.assertIn('usage-chart-scroll', html)          # mobile swipe
-        self.assertIn('aria-hidden="true"', html)          # chart is decoration
-        self.assertIn('class="visually-hidden"', html)     # data-table twin
-        self.assertIn('每日流量', html)
-        self.assertIn('90 天', html)                       # max window chip
-        self.assertIn('aria-current="true"', html)         # active chip marked
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['page'], 'usage')
+        self.assertEqual(boot['targetName'], 'alice')
+        self.assertEqual(boot['days'], 14)
+        self.assertFalse(boot['isAdmin'])
+        self.assertEqual(len(boot['detail']['daily']), 14)
+        self.assertEqual(boot['detail']['by_node'], [{'node': 'aws-1', 'up': 300, 'down': 400}])
+        self.assertEqual(boot['detail']['total'], {'up': 300, 'down': 400})
+        self.assertEqual(boot['user']['quotaBytes'], 10 ** 9)
+        self.assertEqual(boot['user']['usedBytes'], 700)
+        for secret_key in ('password_hash', 'token_sha256', 'session_epoch'):
+            self.assertNotIn(secret_key, boot['user'])
+        app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('每日流量', app_js)
+        self.assertIn('sr-only', app_js)
+        self.assertIn(' 天', app_js)
 
     def test_admin_switcher_carries_target(self):
         import pages
@@ -420,9 +452,12 @@ class UsagePageUnitTests(unittest.TestCase):
                  'used_bytes': 0, 'reset_day': 1, 'cycle_start': self.now}
         html = pages.usage_page(admin, 'c2', 'demo1', self._detail(),
                                 is_admin=True, days=14)
-        self.assertIn('查看用户', html)
-        self.assertIn('value="demo1"', html)
-        self.assertIn('u=demo1', html)
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['page'], 'usage')
+        self.assertTrue(boot['isAdmin'])
+        self.assertEqual(boot['actorRole'], 'admin')
+        self.assertEqual(boot['targetName'], 'demo1')
+        self.assertEqual(boot['days'], 14)
 
     def test_empty_state(self):
         import pages
@@ -431,7 +466,10 @@ class UsagePageUnitTests(unittest.TestCase):
         html = pages.usage_page(user, 'c', 'alice',
                                 {'daily': [], 'by_node': [],
                                  'total': {'up': 0, 'down': 0}, 'days': 14})
-        self.assertIn('暂无', html)
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['page'], 'usage')
+        self.assertEqual(boot['targetName'], 'alice')
+        self.assertEqual(boot['detail'], {'total': {'up': 0, 'down': 0}, 'daily': [], 'by_node': []})
 
 
 class UsageHttpHarness(unittest.TestCase):
@@ -562,9 +600,13 @@ class UsageHttpTests(UsageHttpHarness):
         status, headers, body = self._req('/dashboard/usage', headers=self._auth(ck))
         self.assertEqual(status, 200)
         html = body.decode()
-        self.assertIn('demo1', html)
         self.assertIn('流量明细', html)
-        self.assertNotIn('查看用户', html)  # no admin switcher for members
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['page'], 'usage')
+        self.assertEqual(boot['targetName'], 'demo1')
+        self.assertFalse(boot['isAdmin'])  # no admin switcher for members
+        self.assertEqual(boot['role'], 'user')
+        self.assertEqual(boot['detail']['total'], {'up': 100, 'down': 200})
 
     def test_member_ignores_u_param(self):
         ck = self._login('demo1', 'demopass123')
@@ -572,7 +614,10 @@ class UsageHttpTests(UsageHttpHarness):
         status, _, body = self._req('/dashboard/usage?u=admin1&days=7',
                                     headers=self._auth(ck))
         self.assertEqual(status, 200)
-        self.assertIn('>demo1<', body.decode())
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['targetName'], 'demo1')
+        self.assertFalse(boot['isAdmin'])
+        self.assertEqual(boot['days'], 7)
         api_status, _, api_body = self._req('/api/usage?u=admin1&days=7',
                                             headers=self._auth(ck))
         self.assertEqual(api_status, 200)
@@ -606,9 +651,11 @@ class UsageHttpTests(UsageHttpHarness):
         status, _, body = self._req('/dashboard/usage?u=demo1&days=14',
                                     headers=self._auth(ck))
         self.assertEqual(status, 200)
-        html = body.decode()
-        self.assertIn('>demo1<', html)
-        self.assertIn('查看用户', html)
+        boot = _parse_bootstrap(self, body.decode())
+        self.assertEqual(boot['targetName'], 'demo1')
+        self.assertTrue(boot['isAdmin'])
+        self.assertEqual(boot['actorRole'], 'admin')
+        self.assertEqual(boot['days'], 14)
 
     def test_admin_unknown_target_is_a_soft_error(self):
         ck = self._login('admin1', 'adminpass1')
@@ -656,11 +703,13 @@ class UsageHttpTests(UsageHttpHarness):
     def test_admin_inspection_page_still_identifies_admin(self):
         ck = self._login('admin1', 'adminpass1')
         _, _, body = self._req('/dashboard/usage?u=demo1', headers=self._auth(ck))
-        html = body.decode()
-        # the shell sidebar must render the ADMIN nav, not the member's
-        self.assertIn('用户管理', html)
-        # and the target identity only appears as the inspected heading
-        self.assertIn('>demo1<', html)
+        boot = _parse_bootstrap(self, body.decode())
+        # the shell sidebar must render the ADMIN nav via actorRole, not the member's
+        self.assertEqual(boot['actorRole'], 'admin')
+        self.assertTrue(boot['isAdmin'])
+        # and the target identity only appears as the inspected target
+        self.assertEqual(boot['targetName'], 'demo1')
+        self.assertEqual(boot['role'], 'user')
 
     # -- days handling over HTTP --------------------------------------------
 
@@ -669,7 +718,10 @@ class UsageHttpTests(UsageHttpHarness):
         status, _, body = self._req('/dashboard/usage?days=banana',
                                     headers=self._auth(ck))
         self.assertEqual(status, 200)
-        self.assertIn('流量明细', body.decode())
+        html = body.decode()
+        self.assertIn('流量明细', html)
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['days'], 14)
         status, _, body = self._req('/api/usage?days=999999', headers=self._auth(ck))
         self.assertEqual(status, 200)
         data = json.loads(body)
@@ -677,10 +729,12 @@ class UsageHttpTests(UsageHttpHarness):
 
     def test_days_chip_links_render(self):
         ck = self._login('demo1', 'demopass123')
-        _, _, body = self._req('/dashboard/usage', headers=self._auth(ck))
-        html = body.decode()
-        for d in ('7', '14', '30', '90'):
-            self.assertIn(f'days={d}', html)
+        for d in (7, 14, 30, 90):
+            status, _, body = self._req(f'/dashboard/usage?days={d}', headers=self._auth(ck))
+            self.assertEqual(status, 200)
+            boot = _parse_bootstrap(self, body.decode())
+            self.assertEqual(boot['days'], d)
+            self.assertEqual(len(boot['detail']['daily']), d)
 
     # -- no credential leakage ----------------------------------------------
 

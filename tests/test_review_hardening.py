@@ -22,12 +22,31 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src'
 AGENT_DIR = ROOT / 'scripts' / 'node-agent'
+_STATIC_UI_DIR = SRC / 'ui' / 'static'
 
 
 def _ensure_paths() -> None:
     for p in (str(SRC), str(AGENT_DIR)):
         if p not in sys.path:
             sys.path.insert(0, p)
+
+
+def _parse_bootstrap(tc: unittest.TestCase, html_text: str) -> dict:
+    """Validate SSR shell references and parse embedded #mc-bootstrap JSON."""
+    tc.assertIn('id="mc-root"', html_text)
+    tc.assertIn('id="mc-bootstrap"', html_text)
+    tc.assertRegex(html_text, r'href="/static/ui/app\.css\?v=[0-9a-f]+"')
+    tc.assertRegex(html_text, r'src="/static/ui/app\.js\?v=[0-9a-f]+"')
+    m = re.search(
+        r'<script id="mc-bootstrap" type="application/json">(.*?)</script>',
+        html_text,
+        re.S,
+    )
+    tc.assertIsNotNone(m, 'SSR HTML must embed #mc-bootstrap JSON payload')
+    data = json.loads(m.group(1))
+    tc.assertIsInstance(data, dict)
+    tc.assertIn('page', data)
+    return data
 
 
 class _HttpHarness(unittest.TestCase):
@@ -335,40 +354,46 @@ class ReviewHardeningHttpTests(_HttpHarness):
 
         st, _, body = self._req('/dashboard', headers=auth_hd)
         self.assertEqual(st, 200)
-        dash_html = body.decode('utf-8')
-        self.assertIn('data-qr-box', dash_html)
-        self.assertIn('data-qr-copy', dash_html)
+        dash = _parse_bootstrap(self, body.decode('utf-8'))
+        self.assertEqual(dash['page'], 'dashboard')
+        self.assertEqual(dash['subKind'], 'token')
+        self.assertIn('/sub/', dash['subUrl'])
+        self.assertEqual(len(dash['clientLinks']), 6)
+        self.assertEqual(dash['lastUsed'], 0)
+        self.assertEqual(dash['statusReason'], '')
+        for secret_key in ('password_hash', 'token_sha256', 'session_epoch'):
+            self.assertNotIn(secret_key, dash['user'])
+
         expected_tabs = ('raw', 'shadowrocket', 'clash', 'singbox', 'surge', 'qx', 'uri')
-        for k in expected_tabs:
-            self.assertIn(f'data-qr-tab="{k}"', dash_html)
-            self.assertIn(f'data-qr-panel="{k}"', dash_html)
-            self.assertRegex(dash_html, rf'id="qr-\d+-t-{k}"[^>]*aria-controls="qr-\d+-p-{k}"[^>]*data-qr-payload="')
-            self.assertRegex(dash_html, rf'id="qr-\d+-p-{k}"[^>]*aria-labelledby="qr-\d+-t-{k}"')
-        self.assertRegex(dash_html, r'data-qr-panel="raw"><svg')
-        self.assertRegex(dash_html, r'data-qr-panel="clash" hidden><svg')
-        self.assertIn('<svg xmlns="http://www.w3.org/2000/svg"', dash_html)
-        m_before = re.search(r'data-qr-panel="raw">(<svg.*?</svg>)</div>', dash_html, re.S)
-        self.assertIsNotNone(m_before)
+        self.assertEqual([t['key'] for t in dash['qrTargets']], list(expected_tabs))
+        for t in dash['qrTargets']:
+            self.assertIn('<svg xmlns="http://www.w3.org/2000/svg"', t['svg'])
+            self.assertIn('class="qr-code"', t['svg'])
+            self.assertTrue(t['payload'])
+        svg_before = dash['qrTargets'][0]['svg']
 
         # Rotate token -> reveal_page shows QR codes and /dashboard SVG updates
         st_rot, _, rot_body = self._req('/dashboard/regen-token', data=f'csrf={csrf}'.encode(), headers=auth_hd)
         self.assertEqual(st_rot, 200)
-        reveal_html = rot_body.decode('utf-8')
-        self.assertIn('data-qr-box', reveal_html)
-        for k in expected_tabs:
-            self.assertIn(f'data-qr-tab="{k}"', reveal_html)
-        self.assertIn('class="qr-code"', reveal_html)
+        rev = _parse_bootstrap(self, rot_body.decode('utf-8'))
+        self.assertEqual(rev['page'], 'reveal')
+        self.assertIn('/sub/', rev['url'])
+        self.assertEqual([t['key'] for t in rev['qrTargets']], list(expected_tabs))
+        for t in rev['qrTargets']:
+            self.assertIn('<svg xmlns="http://www.w3.org/2000/svg"', t['svg'])
+            self.assertIn('class="qr-code"', t['svg'])
 
         st2, _, body2 = self._req('/dashboard', headers=auth_hd)
         self.assertEqual(st2, 200)
-        m_after = re.search(r'data-qr-panel="raw">(<svg.*?</svg>)</div>', body2.decode('utf-8'), re.S)
-        self.assertIsNotNone(m_after)
-        self.assertNotEqual(m_before.group(1), m_after.group(1))
+        dash2 = _parse_bootstrap(self, body2.decode('utf-8'))
+        svg_after = dash2['qrTargets'][0]['svg']
+        self.assertNotEqual(svg_before, svg_after)
 
         # /dashboard maps raw error codes to friendly Chinese text
         st_err, _, err_body = self._req('/dashboard?err=quota_exceeded', headers=auth_hd)
         self.assertEqual(st_err, 200)
-        self.assertIn('本期流量已用完，无法下载配置', err_body.decode('utf-8'))
+        dash_err = _parse_bootstrap(self, err_body.decode('utf-8'))
+        self.assertEqual(dash_err['err'], '本期流量已用完，无法下载配置')
 
         # Legacy token fallback (sub_kind='export') also renders valid QR codes across all tabs
         recs = tk.load(tk.token_file())
@@ -377,12 +402,12 @@ class ReviewHardeningHttpTests(_HttpHarness):
         tk.save(tk.token_file(), recs)
         st3, _, body3 = self._req('/dashboard', headers=auth_hd)
         self.assertEqual(st3, 200)
-        exp_html = body3.decode('utf-8')
-        self.assertIn('旧版令牌', exp_html)
-        self.assertIn('data-qr-box', exp_html)
-        for k in expected_tabs:
-            self.assertIn(f'data-qr-panel="{k}"', exp_html)
-        self.assertEqual(exp_html.count('class="qr-code"'), len(expected_tabs))
+        dash3 = _parse_bootstrap(self, body3.decode('utf-8'))
+        self.assertEqual(dash3['subKind'], 'export')
+        self.assertIn('/sub/export?', dash3['subUrl'])
+        self.assertEqual([t['key'] for t in dash3['qrTargets']], list(expected_tabs))
+        for t in dash3['qrTargets']:
+            self.assertIn('class="qr-code"', t['svg'])
 
     def test_pre_uat_hardening_auth_rotation_nodes_and_admin_password(self):
         import auth
@@ -652,10 +677,16 @@ class ReviewHardeningUnitTests(unittest.TestCase):
             {'daily': [], 'by_node': [], 'total': {'up': 0, 'down': 0}},
             status_reason='disabled',
         )
-        self.assertIn('账号已被停用', html)
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['page'], 'usage')
+        self.assertEqual(boot['statusReason'], 'disabled')
         self.assertNotIn('tebi', html.lower())
-        self.assertIn('const VERT = `', html)
-        self.assertIn('const FRAG = `', html)
+
+        app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('账号已被停用', app_js)
+        self.assertIn('gl_Position', app_js)
+        self.assertIn('u_time', app_js)
+        self.assertIn('mc-backdrop', app_js)
         self.assertIn('<svg', icon('eye'))
         self.assertIn('<svg', icon('trending-up'))
 
@@ -684,8 +715,18 @@ class ReviewHardeningUnitTests(unittest.TestCase):
             {'daily': [{'date': '2026-12-06', 'up': 10, 'down': 20}],
              'by_node': [], 'total': {'up': 10, 'down': 20}},
         )
-        self.assertIn('<div class="usage-bar-track">', html)
-        self.assertIn("addEventListener('toggle'", html)
+        boot = _parse_bootstrap(self, html)
+        self.assertEqual(boot['page'], 'usage')
+        self.assertEqual(boot['targetName'], 'alice')
+        self.assertEqual(boot['detail'], {
+            'total': {'up': 10, 'down': 20},
+            'daily': [{'date': '2026-12-06', 'up': 10, 'down': 20}],
+            'by_node': [],
+        })
+        self.assertEqual(boot['user']['usedBytes'], 100)
+        self.assertEqual(boot['user']['quotaBytes'], 200)
+        for secret_key in ('password_hash', 'token_sha256', 'session_epoch'):
+            self.assertNotIn(secret_key, boot['user'])
 
     def test_auth_ip_lockout_and_saturated_table_eviction(self):
         import auth

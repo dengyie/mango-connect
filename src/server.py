@@ -112,6 +112,8 @@ class Handler(SubRoutesMixin, MemberRoutesMixin, AdminRoutesMixin, BaseShareHand
                 self._serve_sub()
             elif path.startswith('/info/'):
                 self._serve_info()
+            elif path.startswith('/static/ui/'):
+                self._serve_static_ui(path[len('/static/ui/'):])
             else:
                 fn = self._GET_ROUTES.get(path)
                 if fn is not None:
