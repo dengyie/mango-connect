@@ -32,7 +32,7 @@ export const OnboardingChecklist: React.FC<OnboardingChecklistProps> = ({
 
   return (
     <div
-      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
+      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass-card shadow-[var(--shadow)] ${className}`}
     >
       <div className="border-b border-[var(--line)] px-4 py-3.5">
         <div className="flex items-center gap-2">

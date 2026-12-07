@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { FluidContourBackdrop } from "../components/awesome-ui/FluidContourBackdrop";
+import { SiteAmbientBackdrop } from "../components/SiteAmbientBackdrop";
 import { Navbar, type NavbarLink } from "../components/awesome-ui/Navbar";
 import { FooterSection, type FooterColumn } from "../components/awesome-ui/FooterSection";
 import { ThemeToggle } from "../components/awesome-ui/ThemeToggle";
@@ -208,6 +208,7 @@ const PublicShellInner: React.FC<PublicShellProps> = ({
         alt=""
         width={28}
         height={28}
+        decoding="async"
         className="h-7 w-7 shrink-0 object-contain"
       />
       <span>mango-connect</span>
@@ -241,12 +242,8 @@ const PublicShellInner: React.FC<PublicShellProps> = ({
   );
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-[var(--paper)] text-[var(--ink)]">
-      <FluidContourBackdrop
-        className="mc-backdrop pointer-events-none opacity-25 dark:opacity-15"
-        speed={0.015}
-        interactive
-      />
+    <div className="relative flex min-h-screen flex-col bg-transparent text-[var(--ink)]">
+      <SiteAmbientBackdrop variant="hero" />
 
       <header className="sticky top-0 z-30">
         <Navbar

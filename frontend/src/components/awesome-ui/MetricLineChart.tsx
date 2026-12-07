@@ -110,7 +110,7 @@ export default function MetricLineChart({
   return (
     <div
       data-metric-line-chart
-      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] ${className}`}
+      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass p-5 shadow-[var(--shadow)] ${className}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>

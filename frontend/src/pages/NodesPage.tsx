@@ -439,7 +439,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
         </div>
       )}
 
-      <MetricStrip metrics={metricItems} />
+      <MetricStrip metrics={metricItems} className="mc-glass-card" />
 
       {segmentItems.length > 0 ? (
         <SegmentBreakdownBars
@@ -448,6 +448,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
           caption="节点池协议分布"
           items={segmentItems}
           unit=" 个"
+          className="mc-glass-card"
         />
       ) : null}
 
@@ -460,6 +461,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
               variant="pills"
               ariaLabel="按节点状态筛选"
               onChange={(id) => setStatusTab(id as FilterTabId)}
+              className="mc-glass"
             />
           </div>
 
@@ -468,7 +470,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
               <button
                 type="button"
                 onClick={() => setProtocolFilter("all")}
-                className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`mc-glass rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
                   protocolFilter === "all"
                     ? "border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--accent-ink)]"
                     : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink-2)] hover:text-[var(--ink)]"
@@ -481,7 +483,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
                   key={proto}
                   type="button"
                   onClick={() => setProtocolFilter(proto === protocolFilter ? "all" : proto)}
-                  className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  className={`mc-glass rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
                     protocolFilter === proto
                       ? "border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--accent-ink)]"
                       : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink-2)] hover:text-[var(--ink)]"
@@ -505,10 +507,11 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
           onAction={clearAllFilters}
           onSearch={setSearch}
           onChipRemove={handleChipRemove}
+          className="mc-glass"
         />
 
         {nodes.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
+          <div className="mc-glass rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
             <EmptyState
               icon="globe"
               title="暂无可用节点"
@@ -524,6 +527,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
             query={search.trim()}
             clearLabel="重置筛选"
             onClearFilters={clearAllFilters}
+            className="mc-glass"
           />
         ) : viewMode === "grid" ? (
           <div id="nodes-grid" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -538,7 +542,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
                 <SpotlightGlareCard
                   key={`${node.name}-${index}`}
                   glareOpacity={0.22}
-                  className={`cursor-pointer p-4 ${st === "dead" ? "opacity-75" : ""}`}
+                  className={`mc-glass-card cursor-pointer p-4 ${st === "dead" ? "opacity-75" : ""}`}
                   onClick={() => setSelectedNode(node)}
                 >
                   <div
@@ -597,7 +601,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
             })}
           </div>
         ) : (
-          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-[var(--shadow)]">
+          <div className="mc-glass rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-[var(--shadow)]">
             <DataTable
               columns={tableColumns}
               rows={tableRows}

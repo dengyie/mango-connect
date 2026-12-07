@@ -484,7 +484,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
           }}
         >
           <input type="hidden" name="q" value={query.trim()} />
-          <div className="flex flex-col gap-2 rounded-2xl border border-[var(--line)] bg-[var(--paper-raised)] p-3 shadow-[var(--shadow)] sm:flex-row sm:items-center">
+          <div className="mc-glass flex flex-col gap-2 rounded-2xl border border-[var(--line)] bg-[var(--paper-raised)] p-3 shadow-[var(--shadow)] sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
               <FilterToolbar
                 chips={chips}
@@ -524,7 +524,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
               setCategoryFilter(id as CategoryKey);
               setPage(1);
             }}
-            className="max-w-full overflow-x-auto"
+            className="mc-glass max-w-full overflow-x-auto"
           />
           <span className="tabular text-xs text-[var(--ink-3)]">
             命中 {filteredEntries.length} / {data.entries.length} 条记录
@@ -532,7 +532,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
         </div>
 
         {filteredEntries.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--line)] bg-[var(--paper-raised)] shadow-[var(--shadow)]">
+          <div className="mc-glass rounded-2xl border border-[var(--line)] bg-[var(--paper-raised)] shadow-[var(--shadow)]">
             <EmptyState
               icon="history"
               title="暂无记录"
@@ -573,11 +573,11 @@ export const AuditPage: React.FC<AuditPageProps> = ({ data }) => {
                 const raw = rawById.get(ev.id);
                 if (raw) setSelectedEntry(raw);
               }}
-              className="!border-[var(--line)] !bg-[var(--paper-raised)]"
+              className="mc-glass !border-[var(--line)] !bg-[var(--paper-raised)]"
             />
 
             {pageCount > 1 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--paper-raised)] px-4 py-3">
+              <div className="mc-glass flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--paper-raised)] px-4 py-3 shadow-[var(--shadow)]">
                 <span className="text-xs text-[var(--ink-3)]">
                   第 {safePage} / {pageCount} 页（共 {filteredEntries.length} 条）
                 </span>

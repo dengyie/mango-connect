@@ -42,7 +42,7 @@ export const UsageMeter: React.FC<UsageMeterProps> = ({
   const styles = TONE[tone];
 
   return (
-    <div className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] ${className}`}>
+    <div className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass p-4 shadow-[var(--shadow)] ${className}`}>
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-xs font-semibold text-[var(--ink)]">{label}</p>
         <p className={`tabular text-xs font-bold ${styles.text}`}>{percent}%</p>

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
@@ -3474,9 +3475,46 @@ class ClientsHttpTests(AccountHarness):
             self.assertEqual(int(h_headers.get('Content-Length') or 0), len(body))
             self.assertEqual(h_body, b'')
 
-        v_status, v_headers, _ = self._req('/static/ui/app.js?v=abc')
+        v_status, v_headers, v_body = self._req('/static/ui/app.js?v=abc')
         self.assertEqual(v_status, 200)
         self.assertIn('immutable', v_headers.get('Cache-Control') or '')
+        self.assertEqual(v_headers.get('Vary'), 'Accept-Encoding')
+        etag = v_headers.get('ETag') or ''
+        self.assertTrue(etag)
+
+        gz_status, gz_headers, gz_body = self._req(
+            '/static/ui/app.js?v=abc',
+            headers={'Accept-Encoding': 'gzip, deflate'},
+        )
+        self.assertEqual(gz_status, 200)
+        self.assertEqual(gz_headers.get('Content-Encoding'), 'gzip')
+        self.assertEqual(gz_headers.get('Vary'), 'Accept-Encoding')
+        self.assertLess(len(gz_body), len(v_body))
+        self.assertEqual(gzip.decompress(gz_body), v_body)
+
+        n_status, _, n_body = self._req(
+            '/static/ui/app.js?v=abc',
+            headers={'If-None-Match': f'W/{etag}'},
+        )
+        self.assertEqual(n_status, 304)
+        self.assertEqual(n_body, b'')
+
+        b_status, b_headers, _ = self._req('/brand/mango-connect-mark.png')
+        self.assertEqual(b_status, 200)
+        b_etag = b_headers.get('ETag') or ''
+        self.assertTrue(b_etag)
+        b304_status, _, b304_body = self._req(
+            '/brand/mango-connect-mark.png',
+            headers={'If-None-Match': b_etag},
+        )
+        self.assertEqual(b304_status, 304)
+        self.assertEqual(b304_body, b'')
+
+        _, _, landing_raw = self._req('/')
+        self.assertRegex(
+            landing_raw.decode('utf-8'),
+            r'<link rel="modulepreload" href="/static/ui/app\.js\?v=[0-9a-f]+"',
+        )
 
         for bad_path in (
             '/static/ui/../server.py',

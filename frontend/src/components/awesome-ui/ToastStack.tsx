@@ -59,7 +59,7 @@ const ToastCard: React.FC<{
 
   return (
     <div
-      className="relative flex items-center gap-2.5 overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--ink)] shadow-[var(--shadow-lift)] animate-in slide-in-from-right fade-in duration-200"
+      className="relative flex items-center gap-2.5 overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface-opaque)] mc-glass-strong px-3.5 py-2.5 text-sm text-[var(--ink)] shadow-[var(--shadow-lift)] animate-in slide-in-from-right fade-in duration-200"
       role="alert"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}

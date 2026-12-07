@@ -315,6 +315,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
         subtitle={user.email || undefined}
         statusText={hasRestriction ? "服务受限" : "状态正常"}
         statusTone={hasRestriction ? "away" : "ok"}
+        className="mc-glass-card"
         badges={
           <>
             <Tag
@@ -376,6 +377,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
           label="本期用量"
           value={usageValue}
           icon="activity"
+          className="mc-glass-card"
           subtitle={
             <>
               {usageNote} ·{" "}
@@ -391,6 +393,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
           value={expireInfo.value}
           icon="calendar"
           subtitle={expireInfo.note}
+          className="mc-glass-card"
         />
 
         <StatCard
@@ -398,12 +401,14 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
           value={data.nextReset || "—"}
           icon="refresh"
           subtitle={`周期起点 ${fmtDate(data.cycleStart)} · 每月 ${data.resetDay} 日`}
+          className="mc-glass-card"
         />
 
         <StatCard
           label="分享节点"
           value={<AnimatedCounter target={data.nodeCount} suffix=" 个" />}
           icon="globe"
+          className="mc-glass-card"
           subtitle={
             <a href="/nodes" className="font-semibold text-[var(--accent)] hover:underline">
               查看节点连通性与延迟
@@ -420,9 +425,10 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
             limit={meterLimit}
             unit={meterScale.unit}
             showLegend
+            className="mc-glass-card"
           />
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)]">
+          <div className="mc-glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)]">
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--ok-wash)] text-[var(--ok)]">
                 <UiIcon name="activity" size={17} />
@@ -449,13 +455,14 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
           strokeWidth={12}
           gap={4}
           caption="外环至内环依次为：本期已用流量、当月周期进度与分享节点覆盖。"
+          className="mc-glass-card"
         />
       </section>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         {/* Left column: Subscription Console + Onboarding Checklist */}
         <div className="space-y-6">
-          <section className="space-y-6 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-6 shadow-[var(--shadow)]">
+          <section className="mc-glass space-y-6 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-6 shadow-[var(--shadow)]">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">
               <div className="flex items-center gap-2">
                 <UiIcon name="zap" size={16} className="text-[var(--accent)]" />
@@ -515,6 +522,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
             tasks={onboardingTasks}
             onToggle={handleToggleOnboarding}
             onTaskAction={handleOnboardingAction}
+            className="mc-glass-card"
           />
         </div>
 
@@ -524,7 +532,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
             variant="card"
             intensity="light"
             interactive={false}
-            className="!rounded-2xl !border-[var(--line)] !bg-[var(--surface)]/90 !p-6"
+            className="!rounded-2xl !border-[var(--line)] !bg-[var(--surface)]/72 !p-6 mc-glass-card"
           >
             <div className="select-text space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">
@@ -595,7 +603,7 @@ const DashboardInner: React.FC<DashboardPageProps> = ({ data }) => {
             </div>
           </LiquidGlass>
 
-          <section className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-6 shadow-[var(--shadow)]">
+          <section className="mc-glass-card rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-6 shadow-[var(--shadow)]">
             <div className="mb-4 flex items-center gap-2 border-b border-[var(--line)] pb-3.5">
               <UiIcon name="lock" size={16} className="text-[var(--accent)]" />
               <h2 className="text-base font-semibold text-[var(--ink)]">修改密码</h2>

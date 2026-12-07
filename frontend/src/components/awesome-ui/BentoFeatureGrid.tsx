@@ -38,7 +38,7 @@ export const BentoFeatureGrid: React.FC<BentoFeatureGridProps> = ({
   return (
     <div
       data-bento-grid
-      className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface-2)]/55 p-5 shadow-[var(--shadow)] sm:p-6 ${className}`}
+      className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface-2)]/55 mc-glass-card p-5 shadow-[var(--shadow)] sm:p-6 ${className}`}
     >
       {(title || description) && (
         <div data-bento-header className="mb-5 text-center">

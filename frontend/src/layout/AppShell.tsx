@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { FluidContourBackdrop } from "../components/awesome-ui/FluidContourBackdrop";
+import { SiteAmbientBackdrop } from "../components/SiteAmbientBackdrop";
 import { SideNav, type SideNavGroup } from "../components/awesome-ui/SideNav";
 import { ThemeToggle } from "../components/awesome-ui/ThemeToggle";
 import { SideDrawer } from "../components/awesome-ui/SideDrawer";
@@ -179,6 +179,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
         alt=""
         width={28}
         height={28}
+        decoding="async"
         className="h-7 w-7 shrink-0 object-contain"
       />
       <span>mango-connect</span>
@@ -247,23 +248,19 @@ const AppShellInner: React.FC<AppShellProps> = ({
   );
 
   return (
-    <div className="relative min-h-screen bg-[var(--paper)] text-[var(--ink)]">
-      <FluidContourBackdrop
-        className="mc-backdrop pointer-events-none opacity-15 dark:opacity-10"
-        speed={0.012}
-        interactive={false}
-      />
+    <div className="relative min-h-screen bg-transparent text-[var(--ink)]">
+      <SiteAmbientBackdrop variant="workspace" />
 
       <div className="relative z-10 grid min-h-screen grid-cols-1 lg:grid-cols-[236px_minmax(0,1fr)]">
         {/* Desktop slim sticky sidebar */}
-        <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:border-r lg:border-[var(--line)] lg:bg-[var(--paper)]/90 lg:px-4 lg:py-6 lg:backdrop-blur-md">
+        <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:border-r lg:border-[var(--line)] lg:bg-[var(--surface)]/72 lg:px-4 lg:py-6 mc-glass-chrome">
           {sidebarContent(false)}
         </aside>
 
         {/* Main column */}
         <div className="min-w-0">
           {/* Mobile top bar */}
-          <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--paper)]/90 px-4 py-3 backdrop-blur-md lg:hidden">
+          <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface)]/76 px-4 py-3 mc-glass-chrome lg:hidden">
             {renderBrand()}
             <div className="flex items-center gap-2">
               <button
@@ -317,7 +314,7 @@ const AppShellInner: React.FC<AppShellProps> = ({
             active={active}
             label="快捷导航"
             onChange={(id) => navigateById(id)}
-            className="!border-[var(--line)] !bg-[var(--surface)]/95 shadow-[var(--shadow-lift)] backdrop-blur-md"
+            className="!bg-[var(--surface)]/82 shadow-[var(--shadow-lift)] mc-glass-chrome"
           />
         </div>
       )}

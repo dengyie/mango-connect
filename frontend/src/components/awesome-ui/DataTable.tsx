@@ -109,7 +109,7 @@ export const DataTable: React.FC<DataTableProps> = ({
 
   return (
     <div className={`relative ${className}`}>
-      <div className="overflow-x-auto rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
+      <div className="overflow-x-auto rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass shadow-[var(--shadow)]">
         <table className="w-full text-xs">
           <thead className="border-b border-[var(--line)] bg-[var(--surface-2)]/60">
             <tr>

@@ -55,6 +55,8 @@ export interface PointerRipplesProps {
   style?: React.CSSProperties;
   /** Overall opacity (default 0.58) */
   opacity?: number;
+  /** Watercolor-silk shading tuned for light backdrops (default false) */
+  lightMode?: boolean;
 }
 
 const BASE_VERTEX_SHADER = `
@@ -273,6 +275,7 @@ varying vec2 vT;
 varying vec2 vB;
 uniform sampler2D uTexture;
 uniform vec2 texelSize;
+uniform float uLightMode;
 
 vec3 linearToGamma (vec3 color) {
   color = max(color, vec3(0.0));
@@ -297,7 +300,12 @@ void main () {
   float peak = max(color.r, max(color.g, color.b));
   color = min(linearToGamma(color), vec3(1.0));
   float alpha = clamp(peak * 1.35, 0.0, 1.0);
-  gl_FragColor = vec4(color, alpha);
+  if (uLightMode >= 0.5) {
+    vec3 silk = mix(color, color * vec3(0.88, 0.72, 0.62), 0.35);
+    gl_FragColor = vec4(silk * alpha, alpha);
+  } else {
+    gl_FragColor = vec4(color, alpha);
+  }
 }
 `;
 
@@ -366,7 +374,8 @@ interface PointerInput {
 
 class FluidSimulationEngine {
   canvas: HTMLCanvasElement;
-  cfg: Required<Omit<PointerRipplesProps, "className" | "style" | "opacity">>;
+  cfg: Required<Omit<PointerRipplesProps, "className" | "style" | "opacity" | "lightMode">>;
+  lightMode = false;
   view: Window;
   gl: WebGLRenderingContext | WebGL2RenderingContext;
   isGl2: boolean;
@@ -417,6 +426,7 @@ class FluidSimulationEngine {
       idleMs: options.idleMs ?? 4000,
       maxPixelRatio: options.maxPixelRatio ?? 1.5,
     };
+    this.lightMode = Boolean(options.lightMode);
     this.view = canvas.ownerDocument.defaultView ?? window;
 
     const ctxAttr: WebGLContextAttributes = {
@@ -569,6 +579,14 @@ class FluidSimulationEngine {
     }
     this.active = false;
     this.clearScreen();
+  }
+
+  setLightMode(light: boolean) {
+    if (this.lightMode === light) return;
+    this.lightMode = light;
+    if (!this.dead && this.active) {
+      this.render();
+    }
   }
 
   destroy() {
@@ -1075,6 +1093,7 @@ class FluidSimulationEngine {
     this.bindProg(prog);
     this.u2f(prog, "texelSize", 1 / gl.drawingBufferWidth, 1 / gl.drawingBufferHeight);
     this.u1i(prog, "uTexture", this.attachTex(dye.read, 0));
+    this.u1f(prog, "uLightMode", this.lightMode ? 1.0 : 0.0);
     this.blit(null);
   }
 
@@ -1179,11 +1198,11 @@ class FluidSimulationEngine {
 
 export const PointerRipples: React.FC<PointerRipplesProps> = ({
   simResolution = 128,
-  dyeResolution = 768,
+  dyeResolution = 640,
   densityDissipation = 2.4,
   velocityDissipation = 1.6,
   pressure = 0.8,
-  pressureIterations = 20,
+  pressureIterations = 16,
   curl = 13,
   splatRadius = 0.24,
   splatForce = 4800,
@@ -1193,13 +1212,21 @@ export const PointerRipples: React.FC<PointerRipplesProps> = ({
   colorSaturation = 0.72,
   colorValue = 1.0,
   colorIntensity = 0.26,
-  idleMs = 4000,
-  maxPixelRatio = 1.5,
+  idleMs = 3000,
+  maxPixelRatio = 1.25,
   className = "fixed inset-0 pointer-events-none w-full h-full -z-10",
   style,
   opacity = 0.58,
+  lightMode = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<FluidSimulationEngine | null>(null);
+  const lightModeRef = useRef<boolean>(lightMode);
+  lightModeRef.current = lightMode;
+
+  useEffect(() => {
+    engineRef.current?.setLightMode(lightMode);
+  }, [lightMode]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1213,44 +1240,74 @@ export const PointerRipples: React.FC<PointerRipplesProps> = ({
     if (reduceMotion.matches) return;
 
     let engine: FluidSimulationEngine | null = null;
-    try {
-      engine = new FluidSimulationEngine(canvas, {
-        simResolution,
-        dyeResolution,
-        densityDissipation,
-        velocityDissipation,
-        pressure,
-        pressureIterations,
-        curl,
-        splatRadius,
-        splatForce,
-        shading,
-        colorSpeed,
-        colorStep,
-        colorSaturation,
-        colorValue,
-        colorIntensity,
-        idleMs,
-        maxPixelRatio,
-      });
-      engine.setVisible(!document.hidden);
-    } catch (e) {
-      // Graceful fallback when WebGL / float extensions unavailable
-      return;
-    }
+    let disposed = false;
+    let bootAttempted = false;
+    let idleHandle: number | null = null;
+    let timerHandle: number | null = null;
+
+    const clearDeferredBoot = () => {
+      if (idleHandle !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleHandle);
+      }
+      idleHandle = null;
+      if (timerHandle !== null) {
+        window.clearTimeout(timerHandle);
+      }
+      timerHandle = null;
+    };
+
+    const ensureEngine = (): FluidSimulationEngine | null => {
+      if (disposed) return null;
+      if (engine) return engine;
+      if (bootAttempted) return null;
+      bootAttempted = true;
+      clearDeferredBoot();
+      try {
+        engine = new FluidSimulationEngine(canvas, {
+          simResolution,
+          dyeResolution,
+          densityDissipation,
+          velocityDissipation,
+          pressure,
+          pressureIterations,
+          curl,
+          splatRadius,
+          splatForce,
+          shading,
+          colorSpeed,
+          colorStep,
+          colorSaturation,
+          colorValue,
+          colorIntensity,
+          idleMs,
+          maxPixelRatio,
+          lightMode: lightModeRef.current,
+        });
+        engineRef.current = engine;
+        engine.setVisible(!document.hidden);
+        return engine;
+      } catch {
+        // Graceful fallback when WebGL / float extensions unavailable
+        return null;
+      }
+    };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!engine || !e.isPrimary) return;
+      if (!e.isPrimary) return;
+      const activeEngine = ensureEngine();
+      if (!activeEngine) return;
       const coalesced = e as PointerEvent & { getCoalescedEvents?: () => PointerEvent[] };
       const events = typeof coalesced.getCoalescedEvents === "function" ? coalesced.getCoalescedEvents() : [e];
       for (const ev of events) {
-        engine.move(ev.clientX, ev.clientY);
+        activeEngine.move(ev.clientX, ev.clientY);
       }
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (!engine || !e.isPrimary) return;
-      engine.splat(e.clientX, e.clientY);
+      if (!e.isPrimary) return;
+      const activeEngine = ensureEngine();
+      if (!activeEngine) return;
+      activeEngine.splat(e.clientX, e.clientY);
     };
 
     const onResize = () => {
@@ -1266,11 +1323,24 @@ export const PointerRipples: React.FC<PointerRipplesProps> = ({
     window.addEventListener("resize", onResize);
     document.addEventListener("visibilitychange", onVisibility);
 
+    if (typeof window.requestIdleCallback === "function") {
+      idleHandle = window.requestIdleCallback(() => {
+        ensureEngine();
+      }, { timeout: 800 });
+    } else {
+      timerHandle = window.setTimeout(() => {
+        ensureEngine();
+      }, 350);
+    }
+
     return () => {
+      disposed = true;
+      clearDeferredBoot();
       window.removeEventListener("pointermove", onPointerMove, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
+      engineRef.current = null;
       engine?.destroy();
       engine = null;
     };

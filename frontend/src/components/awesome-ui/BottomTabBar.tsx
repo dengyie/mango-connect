@@ -35,7 +35,7 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
   if (list.length === 0) return null;
 
   return (
-    <nav data-bottomtab-bar aria-label={label} className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-lift)] ${className}`}>
+    <nav data-bottomtab-bar aria-label={label} className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass shadow-[var(--shadow-lift)] ${className}`}>
       <div data-bottomtab-items className="flex items-stretch px-2 pb-[env(safe-area-inset-bottom)]">
         {list.map((tab) => {
           const isActive = tab.id === active;

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import hmac
 import json
 import math
 import re
 import sys
+import threading
 import time
 import traceback
 from dataclasses import dataclass
@@ -36,6 +39,73 @@ _STATIC_UI_TYPES = {
     'app.js': 'application/javascript; charset=utf-8',
     'app.css': 'text/css; charset=utf-8',
 }
+_STATIC_CACHE_LOCK = threading.Lock()
+_STATIC_CACHE: dict[Path, tuple[tuple[int, int], bytes, bytes, str]] = {}
+
+
+def _load_static_cached(path: Path, *, compress: bool) -> tuple[bytes, bytes, str] | None:
+    """Return (raw_bytes, gzip_bytes, strong_etag) cached by (mtime_ns, size)."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    sig = (int(st.st_mtime_ns), int(st.st_size))
+    with _STATIC_CACHE_LOCK:
+        cached = _STATIC_CACHE.get(path)
+        if cached and cached[0] == sig and (not compress or cached[2] or not cached[1]):
+            return cached[1], cached[2], cached[3]
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    etag = f'"{hashlib.sha256(raw).hexdigest()[:16]}"'
+    gz = gzip.compress(raw, compresslevel=6) if compress else b''
+    with _STATIC_CACHE_LOCK:
+        _STATIC_CACHE[path] = (sig, raw, gz, etag)
+    return raw, gz, etag
+
+
+def _static_etag_matches(header_value: str, current_etag: str) -> bool:
+    """Match If-None-Match tags (including weak W/\"...\") against current_etag."""
+    target = current_etag.strip()
+    if target.startswith(('W/', 'w/')):
+        target = target[2:].strip()
+    for part in (header_value or '').split(','):
+        tok = part.strip()
+        if not tok:
+            continue
+        if tok == '*':
+            return True
+        if tok.startswith(('W/', 'w/')):
+            tok = tok[2:].strip()
+        if len(tok) == len(target) and hmac.compare_digest(
+            tok.encode('latin-1', 'ignore'),
+            target.encode('latin-1', 'ignore'),
+        ):
+            return True
+    return False
+
+
+def _accepts_gzip(header_value: str) -> bool:
+    """Return True when Accept-Encoding permits gzip (without q=0)."""
+    for part in (header_value or '').lower().split(','):
+        token = part.strip()
+        if not token:
+            continue
+        name, *params = [p.strip() for p in token.split(';')]
+        if name not in ('gzip', 'x-gzip'):
+            continue
+        q_zero = False
+        for param in params:
+            if param.startswith('q='):
+                try:
+                    if float(param[2:].strip()) <= 0.0:
+                        q_zero = True
+                except ValueError:
+                    pass
+        if not q_zero:
+            return True
+    return False
 
 
 def _html_security_headers() -> list:
@@ -182,28 +252,50 @@ class BaseShareHandler(BaseHTTPRequestHandler):
             pass  # client already gone
 
     def _serve_brand_asset(self) -> None:
-        try:
-            body = self._BRAND_ASSET.read_bytes()
-        except OSError:
+        loaded = _load_static_cached(self._BRAND_ASSET, compress=False)
+        if not loaded:
             self._send(404, b'{"error":"not found"}')
             return
-        self._send(200, body, ctype='image/png',
-                   headers={'Cache-Control': 'public, max-age=86400, immutable'})
+        raw, _, etag = loaded
+        cache = 'public, max-age=86400, immutable'
+        inm = self.headers.get('If-None-Match') or ''
+        if inm and _static_etag_matches(inm, etag):
+            self._send(304, b'', headers={'ETag': etag, 'Cache-Control': cache})
+            return
+        self._send(200, raw, ctype='image/png',
+                   headers={'Cache-Control': cache, 'ETag': etag})
 
     def _serve_static_ui(self, filename: str) -> None:
         ctype = _STATIC_UI_TYPES.get(filename)
         if not ctype:
             self._send(404, b'{"error":"not found"}')
             return
-        try:
-            body = (_STATIC_UI_DIR / filename).read_bytes()
-        except OSError:
+        loaded = _load_static_cached(_STATIC_UI_DIR / filename, compress=True)
+        if not loaded:
             self._send(404, b'{"error":"not found"}')
             return
+        raw, gz, etag = loaded
         cache = ('public, max-age=31536000, immutable'
                  if 'v=' in urlsplit(self.path).query
                  else 'public, max-age=300')
-        self._send(200, body, ctype=ctype, headers={'Cache-Control': cache})
+        inm = self.headers.get('If-None-Match') or ''
+        if inm and _static_etag_matches(inm, etag):
+            self._send(304, b'', headers={
+                'ETag': etag,
+                'Cache-Control': cache,
+                'Vary': 'Accept-Encoding',
+            })
+            return
+        headers = {
+            'Cache-Control': cache,
+            'ETag': etag,
+            'Vary': 'Accept-Encoding',
+        }
+        if _accepts_gzip(self.headers.get('Accept-Encoding') or '') and gz and len(gz) < len(raw):
+            headers['Content-Encoding'] = 'gzip'
+            self._send(200, gz, ctype=ctype, headers=headers)
+            return
+        self._send(200, raw, ctype=ctype, headers=headers)
 
     def _serve_health(self) -> None:
         """Unauthenticated liveness probe for supervisor/CF checks: public

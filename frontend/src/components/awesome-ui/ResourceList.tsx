@@ -68,7 +68,7 @@ export const ResourceList: React.FC<ResourceListProps> = ({
   return (
     <section
       data-resource-list
-      className={`overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
+      className={`overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass-card shadow-[var(--shadow)] ${className}`}
     >
       {title ? (
         <header className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">

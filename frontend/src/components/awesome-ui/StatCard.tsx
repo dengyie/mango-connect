@@ -53,7 +53,7 @@ export const StatCard: React.FC<StatCardProps> = ({
   const positive = (delta ?? 0) >= 0;
   return (
     <div
-      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] sm:p-5 ${className}`}
+      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass-card p-4 shadow-[var(--shadow)] sm:p-5 ${className}`}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-[var(--ink-2)]">{label}</span>

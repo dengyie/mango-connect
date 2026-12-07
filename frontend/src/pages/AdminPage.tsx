@@ -477,25 +477,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
             label="用户总数"
             value={data.totalCount}
             icon="users"
-            className="!border-[var(--line)] !bg-[var(--paper-raised)]"
+            className="mc-glass-card !border-[var(--line)] !bg-[var(--paper-raised)]"
           />
           <StatCard
             label="启用中"
             value={data.activeCount}
             icon="check-circle"
-            className="!border-[var(--line)] !bg-[var(--paper-raised)]"
+            className="mc-glass-card !border-[var(--line)] !bg-[var(--paper-raised)]"
           />
           <StatCard
             label="7 天内到期"
             value={data.expiring.length}
             icon="clock"
-            className="!border-[var(--line)] !bg-[var(--paper-raised)]"
+            className="mc-glass-card !border-[var(--line)] !bg-[var(--paper-raised)]"
           />
           <StatCard
             label="流量 ≥85%"
             value={data.nearQuota.length}
             icon="activity"
-            className="!border-[var(--line)] !bg-[var(--paper-raised)]"
+            className="mc-glass-card !border-[var(--line)] !bg-[var(--paper-raised)]"
           />
         </div>
 
@@ -509,7 +509,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
             }}
           />
 
-          <section className="overflow-hidden rounded-b-2xl rounded-tr-2xl border border-[var(--line)] bg-[var(--paper-raised)] shadow-[var(--shadow)]">
+          <section className="mc-glass overflow-hidden rounded-b-2xl rounded-tr-2xl border border-[var(--line)] bg-[var(--paper-raised)] shadow-[var(--shadow)]">
             <div className="border-b border-[var(--line)] p-3 sm:p-4">
               <form
                 ref={searchFormRef}
@@ -724,7 +724,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
                 "用量仅统计自建节点及计量中转入口上报字节；配额超限、到期或停用都会让订阅返回 401（客户端自动更新失败）。真踢出已导入节点仍需节点侧轮换凭据。所有管理操作与安全事件均记录在「审计流水」页（支持 CSV 导出）。",
             },
           ]}
-          className="!border-[var(--line)] !bg-[var(--paper-raised)]"
+          className="mc-glass !border-[var(--line)] !bg-[var(--paper-raised)]"
         />
       </div>
 
@@ -761,7 +761,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
         {managedUser && managedStatus && managedQuota && (
           <div className="space-y-5">
             {/* 1) Account snapshot */}
-            <section className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-3.5">
+            <section className="mc-glass-card space-y-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-3)]">
                   账号快照
@@ -819,7 +819,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ data }) => {
             </section>
 
             {/* 2) Action form */}
-            <section className="space-y-3.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-3.5">
+            <section className="mc-glass space-y-3.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-3.5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-3)]">
                 管理操作
               </div>

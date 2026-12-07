@@ -70,7 +70,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
 
   return (
     <div
-      className={`inline-flex items-center rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-0.5 text-xs font-medium text-[var(--ink-2)] select-none ${className}`}
+      className={`inline-flex items-center rounded-xl border border-[var(--line)] bg-[var(--surface-2)] mc-glass p-0.5 text-xs font-medium text-[var(--ink-2)] select-none ${className}`}
       role="group"
       aria-label="主题切换"
     >

@@ -35,7 +35,7 @@ export const FooterSection: React.FC<FooterSectionProps> = ({
 }) => {
   return (
     <footer
-      className={`border-t border-[var(--line)] bg-[var(--surface)]/75 backdrop-blur-sm ${className}`}
+      className={`border-t border-[var(--line)] bg-[var(--surface)]/65 mc-glass-chrome ${className}`}
     >
       <div className="mx-auto flex max-w-[1080px] flex-col gap-8 px-4 py-10 sm:px-8 md:flex-row md:gap-12">
         {(brand || tagline) && (
@@ -48,6 +48,7 @@ export const FooterSection: React.FC<FooterSectionProps> = ({
                     alt=""
                     width={28}
                     height={28}
+                    decoding="async"
                     className="h-7 w-7 shrink-0 object-contain"
                   />
                 ) : (

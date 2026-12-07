@@ -54,7 +54,7 @@ export const Modal: React.FC<ModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative w-full max-w-md overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-lift)]"
+        className="relative w-full max-w-md overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface-opaque)] mc-glass-strong shadow-[var(--shadow-lift)]"
       >
         <div className="flex items-start justify-between gap-3 px-5 pt-4">
           <div className="min-w-0">

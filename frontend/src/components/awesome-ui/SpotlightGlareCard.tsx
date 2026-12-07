@@ -97,7 +97,7 @@ export const SpotlightGlareCard: React.FC<SpotlightGlareCardProps> = ({
           : undefined,
         transition: coords.isHovered ? "transform 0.1s ease-out" : "transform 0.4s cubic-bezier(0.22, 1, 0.36, 1)",
       }}
-      className={`group relative overflow-hidden rounded-2xl bg-[var(--surface)] border border-[var(--line)] text-[var(--ink)] shadow-[var(--shadow)] transition-shadow duration-300 hover:shadow-[var(--shadow-lift)] select-none ${className}`}
+      className={`group relative overflow-hidden rounded-2xl bg-[var(--surface)] mc-glass-card border border-[var(--line)] text-[var(--ink)] shadow-[var(--shadow)] transition-shadow duration-300 hover:shadow-[var(--shadow-lift)] select-none ${className}`}
     >
       {/* Specular glare reflection layer */}
       <div
@@ -105,7 +105,7 @@ export const SpotlightGlareCard: React.FC<SpotlightGlareCardProps> = ({
         className="pointer-events-none absolute inset-0 z-10 transition-opacity duration-300"
         style={{
           opacity: coords.isHovered ? glareOpacity : 0,
-          background: `radial-gradient(circle at ${coords.gx} ${coords.gy}, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0.15) 30%, transparent ${glareRadius}%)`,
+          background: `radial-gradient(circle at ${coords.gx} ${coords.gy}, rgba(255,238,210,0.72) 0%, rgba(245,158,11,0.16) 34%, transparent ${glareRadius}%)`,
           mixBlendMode: "overlay",
         }}
       />

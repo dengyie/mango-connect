@@ -1,7 +1,5 @@
 import React from "react";
 import { PublicShell } from "../layout/PublicShell";
-import AmberEmbersBackdrop from "../components/awesome-ui/AmberEmbersBackdrop";
-import { PointerRipples } from "../components/awesome-ui/PointerRipples";
 import { LiquidGlass } from "../components/awesome-ui/LiquidGlass";
 import { StatsBand } from "../components/awesome-ui/StatsBand";
 import { AnimatedCounter } from "../components/awesome-ui/AnimatedCounter";
@@ -111,54 +109,41 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
   return (
     <PublicShell role={data.role} logoutCsrf={data.logoutCsrf} activeHref="/">
       <div className="space-y-12 sm:space-y-14">
-        {/* Flagship Obsidian & Amber Monolith Hero Stage */}
+        {/* Open Refractive Glass Monolith Hero Stage */}
         <section
           data-hero-stage
           aria-label="服务概览"
-          className="relative overflow-hidden rounded-3xl border border-stone-800/80 bg-stone-950 text-stone-100 shadow-2xl"
+          className="relative overflow-hidden rounded-3xl border border-[var(--line-2)] bg-[var(--surface)]/45 dark:bg-stone-950/35 text-[var(--ink)] mc-glass-stage"
         >
-          <AmberEmbersBackdrop
-            className="!absolute inset-0 z-0 h-full w-full pointer-events-none opacity-85"
-            density={64}
-            speed={0.9}
-            interactive
-          />
-          <PointerRipples
-            className="!absolute inset-0 z-[1] h-full w-full pointer-events-none"
-            opacity={0.42}
-            colorIntensity={0.22}
-            splatRadius={0.22}
-            densityDissipation={2.6}
+          <div
+            aria-hidden="true"
+            className="mc-hero-glow pointer-events-none absolute inset-0 z-[1] opacity-35"
           />
           <div
             aria-hidden="true"
-            className="mc-hero-glow pointer-events-none absolute inset-0 z-[2] opacity-35"
+            className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-br from-amber-500/10 via-transparent to-orange-500/10"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-br from-amber-500/10 via-transparent to-orange-950/35"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 z-[2] h-px bg-gradient-to-r from-transparent via-amber-400/50 to-transparent"
+            className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-px bg-gradient-to-r from-transparent via-amber-500/55 to-transparent"
           />
 
           <div className="relative z-10 grid grid-cols-1 items-center gap-8 px-6 py-10 sm:px-10 sm:py-14 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-10 lg:px-12 lg:py-16">
             {/* Left Editorial Column */}
             <div className="select-text">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-amber-200">
-                <UiIcon name="sparkles" size={12} className="text-amber-400" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-600/30 bg-amber-500/12 px-3 py-1 text-[11px] font-semibold tracking-wide text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200">
+                <UiIcon name="sparkles" size={12} className="text-amber-600 dark:text-amber-400" />
                 <span>受邀制 · 与 3x-ui 逐字节对齐</span>
               </span>
 
-              <h1 className="font-serif-display mt-5 text-3xl font-semibold tracking-tight text-stone-50 sm:text-5xl sm:leading-[1.12]">
+              <h1 className="font-serif-display mt-5 text-3xl font-semibold tracking-tight text-[var(--ink)] sm:text-5xl sm:leading-[1.12]">
                 私有节点矩阵，
-                <span className="bg-gradient-to-r from-amber-200 via-orange-300 to-amber-400 bg-clip-text text-transparent">
+                <span className="bg-gradient-to-r from-orange-700 via-amber-600 to-orange-500 dark:from-amber-200 dark:via-orange-300 dark:to-amber-400 bg-clip-text text-transparent">
                   逐字节同步交付
                 </span>
               </h1>
 
-              <p className="mt-4 max-w-xl text-sm leading-relaxed text-stone-300 sm:text-base">
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-[var(--ink-2)] sm:text-base">
                 受邀制节点订阅，配置下载与节点现状都在统一控制台内闭环管理。同一套节点与分流规则，客户端按周期自动更新。
               </p>
 
@@ -166,7 +151,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
                 <button
                   type="button"
                   onClick={() => navigateTo(authed ? "/dashboard" : "/login")}
-                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-5 py-2.5 text-xs font-semibold text-stone-950 shadow-lg transition-all hover:from-amber-300 hover:to-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-stone-950 sm:text-sm"
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-5 py-2.5 text-xs font-semibold text-white shadow-lg transition-all hover:from-amber-400 hover:to-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--paper-solid)] dark:from-amber-400 dark:to-orange-500 dark:text-stone-950 dark:hover:from-amber-300 dark:hover:to-orange-400 sm:text-sm"
                 >
                   <UiIcon name={authed ? "user" : "log-in"} size={15} />
                   <span>{authed ? "进入用户中心" : "立即登录"}</span>
@@ -175,9 +160,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
                 <button
                   type="button"
                   onClick={() => navigateTo("/docs")}
-                  className="inline-flex items-center gap-2 rounded-xl border border-stone-700/90 bg-stone-900/75 px-5 py-2.5 text-xs font-semibold text-stone-100 backdrop-blur-md transition-colors hover:border-amber-400/50 hover:bg-stone-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:text-sm"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[var(--line-2)] bg-[var(--surface)]/70 mc-glass px-5 py-2.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:text-sm"
                 >
-                  <UiIcon name="book-open" size={15} className="text-amber-300" />
+                  <UiIcon name="book-open" size={15} className="text-amber-600 dark:text-amber-300" />
                   <span>接入文档</span>
                 </button>
               </div>
@@ -186,33 +171,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
                 <div className="mt-5 flex flex-wrap items-center gap-2.5">
                   <a
                     href="/clients"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-900/70 px-3 py-1.5 text-xs font-medium text-stone-200 transition-colors hover:border-amber-400/50 hover:text-amber-200 hover:no-underline"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)]/65 mc-glass px-3 py-1.5 text-xs font-medium text-[var(--ink-2)] transition-colors hover:border-[var(--accent)] hover:text-[var(--ink)] hover:no-underline"
                   >
-                    <UiIcon name="download" size={13} className="text-amber-300" />
+                    <UiIcon name="download" size={13} className="text-amber-600 dark:text-amber-300" />
                     <span>下载客户端</span>
                   </a>
                   <a
                     href="/nodes"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-900/70 px-3 py-1.5 text-xs font-medium text-stone-200 transition-colors hover:border-amber-400/50 hover:text-amber-200 hover:no-underline"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)]/65 mc-glass px-3 py-1.5 text-xs font-medium text-[var(--ink-2)] transition-colors hover:border-[var(--accent)] hover:text-[var(--ink)] hover:no-underline"
                   >
-                    <UiIcon name="activity" size={13} className="text-amber-300" />
+                    <UiIcon name="activity" size={13} className="text-amber-600 dark:text-amber-300" />
                     <span>节点现状</span>
                   </a>
                 </div>
               ) : (
-                <p className="mt-5 text-xs text-stone-400">
+                <p className="mt-5 text-xs text-[var(--ink-3)]">
                   未获取受邀账号？联系分享者获取登录凭据。
                 </p>
               )}
 
-              <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-stone-800/80 pt-5">
+              <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-[var(--line)] pt-5">
                 {[
                   "3x-ui 逐字节流量与到期同步",
                   `${data.formatCount} 种订阅格式 (?fmt=) 自适应`,
                   "网关探测剔除不可达节点",
                 ].map((item) => (
-                  <li key={item} className="flex items-center gap-1.5 text-xs text-stone-300">
-                    <UiIcon name="check" size={13} className="shrink-0 text-amber-400" />
+                  <li key={item} className="flex items-center gap-1.5 text-xs text-[var(--ink-2)]">
+                    <UiIcon name="check" size={13} className="shrink-0 text-amber-600 dark:text-amber-400" />
                     <span>{item}</span>
                   </li>
                 ))}
@@ -228,20 +213,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
                 enableTilt
                 maxTilt={4}
                 glareOpacity={0.28}
-                className="!rounded-2xl !border-stone-700/70 !bg-stone-900/75 !p-5 sm:!p-6 !text-stone-100 !shadow-2xl"
+                className="!rounded-2xl !border-[var(--line-2)] !bg-[var(--surface)]/62 dark:!bg-stone-950/50 !p-5 sm:!p-6 !text-[var(--ink)] !shadow-2xl"
               >
                 <div className="select-text space-y-5">
-                  <div className="flex items-center justify-between gap-2 border-b border-stone-800 pb-3.5">
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">
                     <div className="flex items-center gap-2">
                       <span
                         aria-hidden="true"
-                        className="h-2 w-2 rounded-full bg-amber-400 shadow-sm"
+                        className="h-2 w-2 rounded-full bg-amber-500 shadow-sm dark:bg-amber-400"
                       />
-                      <span className="text-xs font-semibold tracking-wide text-stone-200">
+                      <span className="text-xs font-semibold tracking-wide text-[var(--ink)]">
                         实时订阅拓扑概览
                       </span>
                     </div>
-                    <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-200">
+                    <span className="rounded-full border border-amber-600/30 bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200">
                       {authed
                         ? data.role === "admin"
                           ? "管理员会话"
@@ -251,28 +236,28 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
                   </div>
 
                   <div className="grid grid-cols-3 gap-2.5">
-                    <div className="rounded-xl border border-stone-800/90 bg-stone-950/70 p-3">
-                      <p className="text-[11px] text-stone-400">共享节点</p>
-                      <p className="tabular mt-1 text-xl font-bold text-amber-300">
+                    <div className="rounded-xl border border-[var(--line)] bg-[var(--paper)]/70 p-3">
+                      <p className="text-[11px] text-[var(--ink-3)]">共享节点</p>
+                      <p className="tabular mt-1 text-xl font-bold text-[var(--accent)]">
                         {data.nodeCount}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-stone-800/90 bg-stone-950/70 p-3">
-                      <p className="text-[11px] text-stone-400">覆盖地区</p>
-                      <p className="tabular mt-1 text-xl font-bold text-stone-100">
+                    <div className="rounded-xl border border-[var(--line)] bg-[var(--paper)]/70 p-3">
+                      <p className="text-[11px] text-[var(--ink-3)]">覆盖地区</p>
+                      <p className="tabular mt-1 text-xl font-bold text-[var(--ink)]">
                         {regionCount}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-stone-800/90 bg-stone-950/70 p-3">
-                      <p className="text-[11px] text-stone-400">输出格式</p>
-                      <p className="tabular mt-1 text-xl font-bold text-stone-100">
+                    <div className="rounded-xl border border-[var(--line)] bg-[var(--paper)]/70 p-3">
+                      <p className="text-[11px] text-[var(--ink-3)]">输出格式</p>
+                      <p className="tabular mt-1 text-xl font-bold text-[var(--ink)]">
                         {data.formatCount}
                       </p>
                     </div>
                   </div>
 
                   <div>
-                    <div className="mb-2 flex items-center justify-between text-[11px] text-stone-400">
+                    <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--ink-3)]">
                       <span>区域节点分布</span>
                       <span>实时同步自订阅池</span>
                     </div>
@@ -281,39 +266,39 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
                         {data.regions.slice(0, 6).map((item) => (
                           <div
                             key={item.region}
-                            className="flex items-center justify-between rounded-lg border border-stone-800/80 bg-stone-950/55 px-2.5 py-1.5 text-xs"
+                            className="flex items-center justify-between rounded-lg border border-[var(--line)] bg-[var(--paper)]/65 px-2.5 py-1.5 text-xs"
                           >
-                            <span className="flex min-w-0 items-center gap-1.5 truncate text-stone-200">
-                              <UiIcon name="globe" size={12} className="shrink-0 text-amber-400" />
+                            <span className="flex min-w-0 items-center gap-1.5 truncate text-[var(--ink)]">
+                              <UiIcon name="globe" size={12} className="shrink-0 text-amber-600 dark:text-amber-400" />
                               <span className="truncate">{item.region}</span>
                             </span>
-                            <span className="tabular ml-2 shrink-0 font-mono-code text-[11px] text-amber-300">
+                            <span className="tabular ml-2 shrink-0 font-mono-code text-[11px] text-[var(--accent)]">
                               {item.count}
                             </span>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="rounded-lg border border-stone-800/80 bg-stone-950/55 px-3 py-2 text-xs text-stone-400">
+                      <p className="rounded-lg border border-[var(--line)] bg-[var(--paper)]/65 px-3 py-2 text-xs text-[var(--ink-3)]">
                         暂无已发布区域节点
                       </p>
                     )}
                   </div>
 
-                  <div className="space-y-2 border-t border-stone-800 pt-3.5">
+                  <div className="space-y-2 border-t border-[var(--line)] pt-3.5">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] text-stone-400">?fmt= 协议导出：</span>
+                      <span className="text-[11px] text-[var(--ink-3)]">?fmt= 协议导出：</span>
                       {SUPPORTED_FORMATS.map((fmt) => (
                         <span
                           key={fmt}
-                          className="font-mono-code rounded-md border border-stone-700/80 bg-stone-950/70 px-1.5 py-0.5 text-[10px] text-stone-200"
+                          className="font-mono-code rounded-md border border-[var(--line)] bg-[var(--paper)]/65 px-1.5 py-0.5 text-[10px] text-[var(--ink-2)]"
                         >
                           {fmt}
                         </span>
                       ))}
                     </div>
-                    <p className="flex items-center gap-1.5 text-[11px] text-stone-400">
-                      <UiIcon name="shield" size={12} className="shrink-0 text-amber-400" />
+                    <p className="flex items-center gap-1.5 text-[11px] text-[var(--ink-3)]">
+                      <UiIcon name="shield" size={12} className="shrink-0 text-amber-600 dark:text-amber-400" />
                       <span>
                         {authed
                           ? "当前会话已通过受邀鉴权，可前往控制台管理订阅与设备导入。"
@@ -367,7 +352,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
         </section>
 
         {/* Region Matrix Section (3D Tilted SpotlightGlareCard Grid) */}
-        <section id="regions" className="scroll-mt-20 space-y-4">
+        <section id="regions" className="mc-section-lazy scroll-mt-20 space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-serif-display text-xl font-semibold tracking-tight text-[var(--ink)] sm:text-2xl">
@@ -451,7 +436,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
         {/* Onboarding Stepper */}
         <section
           id="how-it-works"
-          className="scroll-mt-20 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-6 shadow-[var(--shadow)] sm:p-7"
+          className="mc-section-lazy scroll-mt-20 rounded-2xl border border-[var(--line)] bg-[var(--surface)]/80 mc-glass-card p-6 shadow-[var(--shadow)] sm:p-7"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>

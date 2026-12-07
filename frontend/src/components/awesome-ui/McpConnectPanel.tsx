@@ -53,7 +53,7 @@ export default function McpConnectPanel({
   return (
     <div
       data-mcp-panel
-      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] ${className}`}
+      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass-card p-5 shadow-[var(--shadow)] ${className}`}
     >
       <p data-mcp-title className="text-sm font-semibold text-[var(--ink)]">
         {title}

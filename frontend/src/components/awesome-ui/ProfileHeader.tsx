@@ -77,7 +77,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
 
   return (
     <div
-      className={`overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
+      className={`overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass-card shadow-[var(--shadow)] ${className}`}
     >
       {/* Subtle 2px top accent stripe */}
       <div aria-hidden="true" className={`h-0.5 w-full bg-gradient-to-r ${coverClass}`} />

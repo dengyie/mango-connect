@@ -138,7 +138,7 @@ export default function ApiReferenceViewer({
       {/* left: definition */}
       <div
         data-api-definition
-        className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:p-6"
+        className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass p-5 shadow-[var(--shadow)] sm:p-6"
       >
         <h2 data-api-title className="text-base font-bold text-[var(--ink)] sm:text-lg">
           {title}
@@ -253,7 +253,7 @@ export default function ApiReferenceViewer({
       {/* right: code panel */}
       <div
         data-api-code-panel
-        className="flex flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]"
+        className="flex flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass shadow-[var(--shadow)]"
       >
         <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)]/50 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">

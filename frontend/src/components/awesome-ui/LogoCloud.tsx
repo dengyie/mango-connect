@@ -26,7 +26,7 @@ export const LogoCloud: React.FC<LogoCloudProps> = ({
   if (list.length === 0) return null;
 
   return (
-    <div data-logocloud className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface-2)]/55 p-6 shadow-[var(--shadow)] ${className}`}>
+    <div data-logocloud className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface-2)]/55 mc-glass-card p-6 shadow-[var(--shadow)] ${className}`}>
       {kicker ? <p data-logocloud-kicker className="mb-4 text-center text-xs font-semibold uppercase tracking-widest text-[var(--ink-3)]">{kicker}</p> : null}
       <div data-logocloud-grid className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {list.map((logo) => (

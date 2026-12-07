@@ -86,7 +86,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       onClick={() => !loading && onCancel?.()}
     >
       <div
-        className={`w-full max-w-sm rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow-lift)] ${className}`}
+        className={`w-full max-w-sm rounded-2xl border border-[var(--line)] bg-[var(--surface-opaque)] mc-glass-strong p-5 shadow-[var(--shadow-lift)] ${className}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">

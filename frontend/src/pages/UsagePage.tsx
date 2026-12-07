@@ -455,7 +455,7 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
           onAction={() => window.location.assign("/dashboard")}
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 shadow-[var(--shadow)]">
+        <div className="mc-glass-card flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 shadow-[var(--shadow)]">
           <div className="flex min-w-0 items-center gap-3">
             <div
               aria-hidden="true"
@@ -526,7 +526,7 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
         ) : null}
       </div>
 
-      <MetricStrip metrics={metricItems} />
+      <MetricStrip metrics={metricItems} className="mc-glass-card" />
 
       {hasQuota ? (
         <UsageMeter
@@ -535,9 +535,10 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
           limit={roundScaled(quotaBytes, meterScale.divisor)}
           unit={meterScale.unit}
           showLegend
+          className="mc-glass-card"
         />
       ) : (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--ink-2)] shadow-[var(--shadow)]">
+        <div className="mc-glass-card flex items-center gap-2.5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--ink-2)] shadow-[var(--shadow)]">
           <UiIcon name="activity" size={15} className="text-[var(--ok)]" />
           <span>不限量配额 · 本期累计已用 {fmtBytes(usedBytes)}</span>
         </div>
@@ -545,7 +546,7 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
 
       <section aria-label="流量趋势图表" className="space-y-6">
         {!hasDailyTraffic ? (
-          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
+          <div className="mc-glass rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
             <EmptyState
               icon="activity"
               title="暂无每日流量记录"
@@ -563,6 +564,7 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
                 labels={lineLabels}
                 series={lineSeries}
                 unit={` ${dailyScale.unit}`}
+                className="mc-glass-card"
               />
 
               <SpendTrendChart
@@ -572,6 +574,7 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
                 granularities={["按日", "按周"]}
                 defaultGranularity="按日"
                 points={spendPoints}
+                className="mc-glass-card"
               />
             </div>
 
@@ -582,12 +585,13 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
               activeDays={heatmap.activeDays}
               streak={heatmap.streak}
               best={heatmap.best}
+              className="mc-glass-card"
             />
           </div>
         )}
 
         {!hasNodeTraffic ? (
-          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
+          <div className="mc-glass rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)]">
             <EmptyState
               icon="globe"
               title="暂无节点流量记录"
@@ -605,6 +609,7 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
                 centerLabel="节点总流量"
                 slices={donutSlices}
                 ranges={[]}
+                className="mc-glass-card"
               />
 
               <RankList
@@ -614,10 +619,11 @@ const UsageInner: React.FC<UsagePageProps> = ({ data }) => {
                 showRatio
                 maxItems={8}
                 emptyText="暂无节点流量记录"
+                className="mc-glass-card"
               />
             </div>
 
-            <div className="space-y-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)]">
+            <div className="mc-glass space-y-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <UiIcon name="globe" size={16} className="text-[var(--accent)]" />

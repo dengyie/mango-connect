@@ -72,7 +72,7 @@ const RevealInner: React.FC<RevealPageProps> = ({ data }) => {
         description="新订阅链接已生成，旧链接已失效。请复制保存；之后也可登录用户中心随时查看。"
       />
 
-      <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-5 shadow-[var(--shadow)] sm:px-6">
+      <div className="mc-glass rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 py-5 shadow-[var(--shadow)] sm:px-6">
         <Stepper steps={steps} className="mx-auto max-w-2xl" />
       </div>
 
@@ -80,7 +80,7 @@ const RevealInner: React.FC<RevealPageProps> = ({ data }) => {
         variant="card"
         intensity="light"
         interactive={false}
-        className="!rounded-2xl !border-[var(--line)] !bg-[var(--surface)]/90 !p-6"
+        className="!rounded-2xl !border-[var(--line)] !bg-[var(--surface)]/72 !p-6 mc-glass-card"
       >
         <div className="select-text space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">

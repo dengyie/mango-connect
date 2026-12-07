@@ -86,7 +86,7 @@ export default function SpendTrendChart({
   return (
     <div
       data-spend-trend-chart
-      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] ${className}`}
+      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass p-5 shadow-[var(--shadow)] ${className}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p data-spend-trend-title className="text-sm font-semibold text-[var(--ink)]">

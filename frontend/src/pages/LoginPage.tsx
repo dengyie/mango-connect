@@ -1,7 +1,6 @@
 import React from "react";
-import { FluidContourBackdrop } from "../components/awesome-ui/FluidContourBackdrop";
 import AuthSplitPanel from "../components/awesome-ui/AuthSplitPanel";
-import AmberEmbersBackdrop from "../components/awesome-ui/AmberEmbersBackdrop";
+import { SiteAmbientBackdrop } from "../components/SiteAmbientBackdrop";
 import { AlertBanner } from "../components/awesome-ui/AlertBanner";
 import { FormField } from "../components/awesome-ui/FormField";
 import { UiIcon } from "../components/awesome-ui/UiIcon";
@@ -15,31 +14,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ data }) => {
   const brandTitle = data.brandName || "mango-connect";
 
   return (
-    <div className="relative flex min-h-dvh items-center justify-center bg-[var(--paper)] px-4 py-6 text-[var(--ink)] sm:p-6">
-      <FluidContourBackdrop
-        className="mc-backdrop pointer-events-none opacity-20 dark:opacity-15"
-        speed={0.014}
-        interactive={false}
-      />
+    <div className="relative flex min-h-dvh items-center justify-center bg-transparent px-4 py-6 text-[var(--ink)] sm:p-6">
+      <SiteAmbientBackdrop variant="hero" />
 
-      <div className="relative z-10 w-full max-w-4xl overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-lift)]">
+      <div className="relative z-10 w-full max-w-4xl overflow-hidden rounded-2xl border border-[var(--line-2)] bg-transparent shadow-[var(--shadow-lift)]">
         <AuthSplitPanel
           mediaSide="left"
-          mediaBackground="cover"
+          mediaBackground="glass"
           mediaTitle={brandTitle}
           mediaSubtitle="受邀制私有节点订阅 · 3x-ui 逐字节对齐 · 多格式客户端导出"
-          media={
-            <AmberEmbersBackdrop
-              className="pointer-events-none"
-              paused={false}
-              interactive
-            />
-          }
           className="!min-h-[calc(100dvh-10rem)] md:!min-h-[540px]"
         >
           <div className="space-y-5 sm:space-y-6">
             {/* Compact atmospheric banner on mobile viewports where split media panel collapses */}
-            <div className="relative overflow-hidden rounded-xl border border-stone-800 bg-stone-950 px-4 py-3 text-stone-100 md:hidden">
+            <div className="relative overflow-hidden rounded-xl border border-[var(--line-2)] bg-[var(--surface)]/65 mc-glass px-4 py-3 text-[var(--ink)] md:hidden">
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 bg-gradient-to-r from-amber-500/15 via-transparent to-orange-500/10"
@@ -51,18 +39,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ data }) => {
                     alt=""
                     width={28}
                     height={28}
+                    decoding="async"
                     className="h-7 w-7 shrink-0 object-contain"
                   />
                   <div>
-                    <p className="font-serif-display text-sm font-semibold tracking-tight text-stone-50">
+                    <p className="font-serif-display text-sm font-semibold tracking-tight text-[var(--ink)]">
                       {brandTitle}
                     </p>
-                    <p className="text-[11px] text-amber-200/90">
+                    <p className="text-[11px] text-[var(--accent-ink)]">
                       受邀访问 · 私有节点分发控制台
                     </p>
                   </div>
                 </div>
-                <UiIcon name="sparkles" size={14} className="shrink-0 text-amber-400" />
+                <UiIcon name="sparkles" size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
               </div>
             </div>
 
@@ -73,6 +62,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ data }) => {
                   alt=""
                   width={36}
                   height={36}
+                  decoding="async"
                   className="h-9 w-9 shrink-0 object-contain"
                 />
                 <span className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-3)]">

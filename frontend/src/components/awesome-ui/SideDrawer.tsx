@@ -58,7 +58,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`relative z-10 flex h-full w-full ${SIZE_CLASS[size]} flex-col border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-lift)] ${
+        className={`relative z-10 flex h-full w-full ${SIZE_CLASS[size]} flex-col border-[var(--line)] bg-[var(--surface-opaque)] mc-glass-strong shadow-[var(--shadow-lift)] ${
           side === "right" ? "ml-auto border-l" : "mr-auto border-r"
         }`}
       >

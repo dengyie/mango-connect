@@ -66,7 +66,7 @@ export const ActivityRings: React.FC<ActivityRingsProps> = ({
   return (
     <div
       data-activity-rings
-      className={`flex flex-col items-center gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:flex-row sm:items-center sm:gap-6 ${className}`}
+      className={`flex flex-col items-center gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass p-5 shadow-[var(--shadow)] sm:flex-row sm:items-center sm:gap-6 ${className}`}
     >
       <svg
         width={size}

@@ -76,7 +76,7 @@ export default function AuditLogTable({
   return (
     <div
       data-audit-log
-      className={`w-full overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
+      className={`w-full overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass shadow-[var(--shadow)] ${className}`}
     >
       <div
         data-audit-header

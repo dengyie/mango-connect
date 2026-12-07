@@ -3,8 +3,8 @@ export const THEME_STORAGE_KEY = "mango-connect-theme";
 export type ThemeMode = "auto" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
-const LIGHT_THEME_COLOR = "#f7f4ee";
-const DARK_THEME_COLOR = "#111214";
+const LIGHT_THEME_COLOR = "#f4ebdc";
+const DARK_THEME_COLOR = "#0a0a0c";
 
 let systemListenerBound = false;
 

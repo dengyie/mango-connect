@@ -136,7 +136,7 @@ const PostInstallGuide: React.FC = () => {
 
   return (
     <section className="space-y-5">
-      <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:p-6">
+      <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass-card p-5 shadow-[var(--shadow)] sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-[var(--ink)]">

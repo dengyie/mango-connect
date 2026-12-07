@@ -20,7 +20,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   className = "",
 }) => {
   return (
-    <div className={`flex flex-col items-center justify-center px-6 py-12 text-center ${className}`}>
+    <div className={`flex flex-col items-center justify-center rounded-2xl mc-glass px-6 py-12 text-center ${className}`}>
       <div className="mb-4 rounded-2xl bg-[var(--surface-2)] p-3 text-[var(--ink-3)]">
         <UiIcon name={icon} size={24} />
       </div>

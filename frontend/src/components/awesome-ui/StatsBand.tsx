@@ -33,7 +33,7 @@ export const StatsBand: React.FC<StatsBandProps> = ({
   return (
     <div
       data-stats-band
-      className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
+      className={`w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass-card shadow-[var(--shadow)] ${className}`}
     >
       <div
         data-stats-grid

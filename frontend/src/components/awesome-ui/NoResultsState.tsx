@@ -31,7 +31,7 @@ export const NoResultsState: React.FC<NoResultsStateProps> = ({
   const list = Array.isArray(suggestions) ? suggestions : [];
 
   return (
-    <div data-noresults-state className={`flex w-full flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-6 py-14 text-center shadow-[var(--shadow)] ${className}`}>
+    <div data-noresults-state className={`flex w-full flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass px-6 py-14 text-center shadow-[var(--shadow)] ${className}`}>
       {children || (
         <div data-noresults-illustration aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--surface-2)] text-[var(--ink-3)]">
           <UiIcon name="search" size={24} />

@@ -45,7 +45,7 @@ export const Accordion: React.FC<AccordionProps> = ({
 
   return (
     <div
-      className={`divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
+      className={`divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass shadow-[var(--shadow)] ${className}`}
     >
       {items.map((item) => {
         const open = openIds.includes(item.id);

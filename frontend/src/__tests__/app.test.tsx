@@ -1243,36 +1243,104 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
 });
 
 describe("2. Global Chrome & Controls", () => {
-  it("ThemeToggle switches dark / light / auto and updates html class, datasets, and localStorage", async () => {
+  it("ThemeToggle switches dark / light / auto and updates html class, theme-color, datasets, and localStorage", async () => {
     const user = userEvent.setup();
+    let meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
+    const createdMeta = !meta;
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      meta.content = "#f4ebdc";
+      document.head.appendChild(meta);
+    }
+
+    try {
+      render(
+        <AppShell role="user" active="dashboard" logoutCsrf="csrf">
+          <div>content</div>
+        </AppShell>
+      );
+
+      expect(document.querySelectorAll('[data-site-backdrop="workspace"].mc-backdrop')).toHaveLength(1);
+
+      const darkBtn = document.querySelector('[data-mode="dark"]') as HTMLButtonElement;
+      const lightBtn = document.querySelector('[data-mode="light"]') as HTMLButtonElement;
+      const autoBtn = document.querySelector('[data-mode="auto"]') as HTMLButtonElement;
+
+      await user.click(darkBtn);
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      expect(document.documentElement.dataset.resolvedTheme).toBe("dark");
+      expect(localStorage.getItem("mango-connect-theme")).toBe("dark");
+      expect(meta.getAttribute("content")).toBe("#0a0a0c");
+      expect(document.querySelectorAll('[data-site-backdrop="workspace"].mc-backdrop')).toHaveLength(1);
+
+      await user.click(lightBtn);
+      expect(document.documentElement.classList.contains("dark")).toBe(false);
+      expect(document.documentElement.dataset.theme).toBe("light");
+      expect(document.documentElement.dataset.resolvedTheme).toBe("light");
+      expect(localStorage.getItem("mango-connect-theme")).toBe("light");
+      expect(meta.getAttribute("content")).toBe("#f4ebdc");
+
+      await user.click(autoBtn);
+      expect(document.documentElement.classList.contains("dark")).toBe(false);
+      expect(document.documentElement.dataset.theme).toBe("auto");
+      expect(document.documentElement.dataset.resolvedTheme).toBe("light");
+      expect(localStorage.getItem("mango-connect-theme")).toBe("auto");
+      expect(meta.getAttribute("content")).toBe("#f4ebdc");
+    } finally {
+      if (createdMeta) meta?.remove();
+    }
+  });
+
+  it("SiteAmbientBackdrop mounts exactly once per page with zero nested hero/auth duplicate canvases", () => {
+    const rLanding = render(
+      <App
+        bootstrap={{
+          page: "landing",
+          role: "anon",
+          logoutCsrf: "",
+          nodeCount: 12,
+          regions: [{ region: "香港", count: 12 }],
+          clients: ["Clash / Mihomo"],
+          formatCount: 5,
+        }}
+      />
+    );
+    const heroBackdrop = document.querySelector('[data-site-backdrop="hero"].mc-backdrop') as HTMLElement;
+    expect(heroBackdrop).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-site-backdrop].mc-backdrop')).toHaveLength(1);
+    expect(heroBackdrop.querySelectorAll("canvas")).toHaveLength(2);
+    expect(document.querySelector("[data-hero-stage]")?.querySelectorAll("canvas")).toHaveLength(0);
+    rLanding.unmount();
+
+    const rLogin = render(
+      <App
+        bootstrap={{
+          page: "login",
+          csrf: "c",
+          error: "",
+          username: "",
+          brandName: "mango-connect",
+        }}
+      />
+    );
+    const loginBackdrop = document.querySelector('[data-site-backdrop="hero"].mc-backdrop') as HTMLElement;
+    expect(loginBackdrop).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-site-backdrop].mc-backdrop')).toHaveLength(1);
+    expect(loginBackdrop.querySelectorAll("canvas")).toHaveLength(2);
+    expect(document.querySelector("[data-auth-media]")?.querySelectorAll("canvas")).toHaveLength(0);
+    rLogin.unmount();
 
     render(
       <AppShell role="user" active="dashboard" logoutCsrf="csrf">
-        <div>content</div>
+        <div>workspace</div>
       </AppShell>
     );
-
-    const darkBtn = document.querySelector('[data-mode="dark"]') as HTMLButtonElement;
-    const lightBtn = document.querySelector('[data-mode="light"]') as HTMLButtonElement;
-    const autoBtn = document.querySelector('[data-mode="auto"]') as HTMLButtonElement;
-
-    await user.click(darkBtn);
-    expect(document.documentElement.classList.contains("dark")).toBe(true);
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(document.documentElement.dataset.resolvedTheme).toBe("dark");
-    expect(localStorage.getItem("mango-connect-theme")).toBe("dark");
-
-    await user.click(lightBtn);
-    expect(document.documentElement.classList.contains("dark")).toBe(false);
-    expect(document.documentElement.dataset.theme).toBe("light");
-    expect(document.documentElement.dataset.resolvedTheme).toBe("light");
-    expect(localStorage.getItem("mango-connect-theme")).toBe("light");
-
-    await user.click(autoBtn);
-    expect(document.documentElement.classList.contains("dark")).toBe(false);
-    expect(document.documentElement.dataset.theme).toBe("auto");
-    expect(document.documentElement.dataset.resolvedTheme).toBe("light");
-    expect(localStorage.getItem("mango-connect-theme")).toBe("auto");
+    const wsBackdrop = document.querySelector('[data-site-backdrop="workspace"].mc-backdrop') as HTMLElement;
+    expect(wsBackdrop).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-site-backdrop].mc-backdrop')).toHaveLength(1);
+    expect(wsBackdrop.querySelectorAll("canvas")).toHaveLength(2);
   });
 
   it("CommandPalette opens on Ctrl+K / Cmd+K and filters items cleanly", async () => {

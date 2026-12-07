@@ -37,7 +37,7 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({
 
   return (
     <div
-      className={`font-mono-code group relative overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--sunken)] text-sm ${className}`}
+      className={`font-mono-code group relative overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--sunken)] mc-glass text-sm ${className}`}
     >
       {/* Header */}
       {(language || filename || showCopy) && (

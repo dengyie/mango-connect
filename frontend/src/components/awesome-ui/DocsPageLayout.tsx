@@ -110,7 +110,7 @@ export default function DocsPageLayout({
         <div
           key={index}
           data-docspage-callout
-          className={`rounded-2xl border p-4 ${calloutStyles[tone] ?? calloutStyles.info}`}
+          className={`rounded-2xl border mc-glass p-4 ${calloutStyles[tone] ?? calloutStyles.info}`}
         >
           {block.title && (
             <p className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
@@ -148,7 +148,7 @@ export default function DocsPageLayout({
               key={card.title}
               data-docspage-card={card.title}
               href={card.href ?? "#"}
-              className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-xs transition-all hover:border-[var(--accent)]/60 hover:bg-[var(--surface-2)]/40 hover:no-underline"
+              className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass p-4 shadow-xs transition-all hover:border-[var(--accent)]/60 hover:bg-[var(--surface-2)]/40 hover:no-underline"
             >
               <p className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
                 {card.icon &&
@@ -169,7 +169,7 @@ export default function DocsPageLayout({
       <div
         key={index}
         data-docspage-code
-        className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--sunken)]"
+        className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--sunken)] mc-glass"
       >
         <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)]/60 px-4 py-2">
           <span className="text-xs font-medium text-[var(--ink-2)]">{block.example.filename}</span>

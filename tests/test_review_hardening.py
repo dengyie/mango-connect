@@ -685,7 +685,7 @@ class ReviewHardeningUnitTests(unittest.TestCase):
         app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
         self.assertIn('账号已被停用', app_js)
         self.assertIn('gl_Position', app_js)
-        self.assertIn('u_time', app_js)
+        self.assertIn('uVelocity', app_js)
         self.assertIn('mc-backdrop', app_js)
         self.assertIn('<svg', icon('eye'))
         self.assertIn('<svg', icon('trending-up'))

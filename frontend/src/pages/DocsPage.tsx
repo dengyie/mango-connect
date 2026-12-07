@@ -170,7 +170,7 @@ const DocsContent: React.FC<DocsPageProps> = ({ data }) => {
       {/* Quick navigation rail for mobile / screen readers */}
       <nav
         aria-label="文档目录"
-        className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-3 shadow-xs lg:hidden"
+        className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass p-3 shadow-xs lg:hidden"
       >
         {tocItems.map((item) => {
           const isActive = activeAnchor === item.id;
@@ -210,7 +210,7 @@ const DocsContent: React.FC<DocsPageProps> = ({ data }) => {
             <section
               key={sec.key}
               id={`doc-${sec.key}`}
-              className="scroll-mt-20 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:p-6"
+              className="scroll-mt-20 rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass-card p-5 shadow-[var(--shadow)] sm:p-6"
             >
               <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
                 <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--ink)]">
@@ -248,7 +248,7 @@ const DocsContent: React.FC<DocsPageProps> = ({ data }) => {
           {activeSpec && (
             <section
               id="api-reference"
-              className="scroll-mt-20 space-y-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:p-6"
+              className="scroll-mt-20 space-y-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass-card p-5 shadow-[var(--shadow)] sm:p-6"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -300,7 +300,7 @@ const DocsContent: React.FC<DocsPageProps> = ({ data }) => {
           {/* Quick CLI CodeBlock snippets */}
           <section
             id="doc-snippets"
-            className="scroll-mt-20 space-y-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:p-6"
+            className="scroll-mt-20 space-y-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass-card p-5 shadow-[var(--shadow)] sm:p-6"
           >
             <div className="flex items-center gap-2">
               <UiIcon

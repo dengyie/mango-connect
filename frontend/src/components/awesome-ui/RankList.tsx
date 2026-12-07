@@ -36,7 +36,7 @@ export const RankList: React.FC<RankListProps> = ({
   return (
     <section
       data-rank-list
-      className={`overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
+      className={`overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass shadow-[var(--shadow)] ${className}`}
     >
       {title || valueHeader ? (
         <header className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">

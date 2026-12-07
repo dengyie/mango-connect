@@ -85,7 +85,7 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
   return (
     <div
       role={styles.role}
-      className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 ${styles.wrapClass} ${className}`}
+      className={`flex items-start gap-2.5 rounded-lg border mc-glass px-3.5 py-3 ${styles.wrapClass} ${className}`}
     >
       <UiIcon name={styles.icon} size={16} className={`mt-0.5 shrink-0 ${styles.iconClass}`} />
       <div className="min-w-0 flex-1">

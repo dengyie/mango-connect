@@ -33,7 +33,7 @@ export const MetricStrip: React.FC<MetricStripProps> = ({
     <div
       role="group"
       data-metric-strip
-      className={`flex flex-wrap items-stretch divide-x divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] ${className}`}
+      className={`flex flex-wrap items-stretch divide-x divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass shadow-[var(--shadow)] ${className}`}
     >
       {metrics.map((metric, index) => {
         const active = index === activeIndex;

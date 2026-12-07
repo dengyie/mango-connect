@@ -71,7 +71,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
-      <nav className="border-b border-[var(--line)] bg-[var(--paper)]/85 backdrop-blur-md">
+      <nav className="border-b border-[var(--line)] bg-[var(--surface)]/70 mc-glass-chrome">
         <div className="mx-auto flex max-w-[1080px] items-center gap-4 px-4 py-3 sm:gap-6 sm:px-8">
           {brandNode ?? (
             <a
@@ -102,7 +102,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <Chevron open={open} />
                   </button>
                   {open && (
-                    <div className="absolute left-0 top-full z-30 mt-2 flex gap-6 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lift)]">
+                    <div className="absolute left-0 top-full z-30 mt-2 flex gap-6 rounded-2xl border border-[var(--line)] bg-[var(--surface-opaque)] mc-glass-strong p-4 shadow-[var(--shadow-lift)]">
                       {menu.columns.map((column, columnIndex) => (
                         <div key={column.heading ?? columnIndex} className="min-w-36 space-y-1">
                           {column.heading && (

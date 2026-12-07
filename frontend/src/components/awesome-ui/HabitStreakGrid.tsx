@@ -70,7 +70,7 @@ export const HabitStreakGrid: React.FC<HabitStreakGridProps> = ({
   return (
     <section
       data-habit-grid
-      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] ${className}`}
+      className={`rounded-2xl border border-[var(--line)] bg-[var(--surface)] mc-glass p-5 shadow-[var(--shadow)] ${className}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
