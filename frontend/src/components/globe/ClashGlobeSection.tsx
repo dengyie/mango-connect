@@ -268,7 +268,11 @@ export const ClashGlobeSection: React.FC<ClashGlobeSectionProps> = ({
                 </div>
 
                 <a
-                  href={authed ? "/nodes" : "/login"}
+                  href={
+                    authed
+                      ? `/nodes?q=${encodeURIComponent(activeRegion.region)}`
+                      : "/login"
+                  }
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-ink)] hover:underline"
                 >
                   <span>{authed ? "查看实时节点延迟" : "登录查看实时延迟"}</span>

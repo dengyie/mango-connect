@@ -35,9 +35,10 @@ _CSP = (
 _TOKEN_IN_PATH = re.compile(r'(/(?:sub|info)/)([^?\s]+)')
 
 _STATIC_UI_DIR = Path(__file__).resolve().parent.parent / 'ui' / 'static'
-_STATIC_UI_TYPES = {
-    'app.js': 'application/javascript; charset=utf-8',
-    'app.css': 'text/css; charset=utf-8',
+_STATIC_UI_FILE_RE = re.compile(r'^[a-z0-9][a-z0-9-]*\.(js|css)$')
+_STATIC_EXT_TYPES = {
+    'js': 'application/javascript; charset=utf-8',
+    'css': 'text/css; charset=utf-8',
 }
 _STATIC_CACHE_LOCK = threading.Lock()
 _STATIC_CACHE: dict[Path, tuple[tuple[int, int], bytes, bytes, str]] = {}
@@ -266,18 +267,24 @@ class BaseShareHandler(BaseHTTPRequestHandler):
                    headers={'Cache-Control': cache, 'ETag': etag})
 
     def _serve_static_ui(self, filename: str) -> None:
-        ctype = _STATIC_UI_TYPES.get(filename)
-        if not ctype:
+        m = _STATIC_UI_FILE_RE.match(filename or '')
+        if not m:
             self._send(404, b'{"error":"not found"}')
             return
-        loaded = _load_static_cached(_STATIC_UI_DIR / filename, compress=True)
+        ctype = _STATIC_EXT_TYPES[m.group(1)]
+        static_root = _STATIC_UI_DIR.resolve()
+        path = (_STATIC_UI_DIR / filename).resolve()
+        if path.parent != static_root:
+            self._send(404, b'{"error":"not found"}')
+            return
+        loaded = _load_static_cached(path, compress=True)
         if not loaded:
             self._send(404, b'{"error":"not found"}')
             return
         raw, gz, etag = loaded
         cache = ('public, max-age=31536000, immutable'
                  if 'v=' in urlsplit(self.path).query
-                 else 'public, max-age=300')
+                 else 'no-cache')
         inm = self.headers.get('If-None-Match') or ''
         if inm and _static_etag_matches(inm, etag):
             self._send(304, b'', headers={

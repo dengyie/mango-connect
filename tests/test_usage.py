@@ -441,7 +441,7 @@ class UsagePageUnitTests(unittest.TestCase):
         self.assertEqual(boot['user']['usedBytes'], 700)
         for secret_key in ('password_hash', 'token_sha256', 'session_epoch'):
             self.assertNotIn(secret_key, boot['user'])
-        app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
+        app_js = ''.join(p.read_text(encoding='utf-8') for p in sorted(_STATIC_UI_DIR.glob('*.js')))
         self.assertIn('每日流量', app_js)
         self.assertIn('sr-only', app_js)
         self.assertIn(' 天', app_js)

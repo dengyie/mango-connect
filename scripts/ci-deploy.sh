@@ -133,6 +133,12 @@ for m in ("share_constants", "store_io", "state_backup", "auth", "traffic_ingest
         fi
       done < <(cd "$from/$d" && find . -type f)
     done
+    if [[ -d $from/src/ui/static ]]; then
+      mkdir -p "$STATE/src/ui/static"
+      while IFS= read -r f; do
+        [[ -f $from/src/ui/static/$f ]] || rm -f "$STATE/src/ui/static/$f"
+      done < <(cd "$STATE/src/ui/static" && find . -type f)
+    fi
     if [[ -d $from/src ]]; then
       while IFS= read -r f; do
         [[ -f $from/src/$f ]] || rm -f "$STATE/src/$f"

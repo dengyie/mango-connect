@@ -210,6 +210,69 @@ export const CLASH_REGION_GEO: Record<string, ClashGeoMeta> = {
     atlasId: ATLAS_COUNTRY_IDS.KR,
     policyHint: "东北亚直连节点 · 自动接入地区策略组",
   },
+  瑞士: {
+    region: "瑞士",
+    code: "CH",
+    lon: 8.23,
+    lat: 46.82,
+    zone: "eu-us",
+    atlasId: ATLAS_COUNTRY_IDS.CH,
+    policyHint: "阿尔卑斯中立网络节点 · 低拥堵欧洲直连出口",
+  },
+  越南: {
+    region: "越南",
+    code: "VN",
+    lon: 105.83,
+    lat: 21.03,
+    zone: "apac",
+    atlasId: ATLAS_COUNTRY_IDS.VN,
+    policyHint: "中南半岛互联节点 · 东南亚局部访问与多协议出口",
+  },
+  土耳其: {
+    region: "土耳其",
+    code: "TR",
+    lon: 28.98,
+    lat: 41.01,
+    zone: "eu-us",
+    atlasId: ATLAS_COUNTRY_IDS.TR,
+    policyHint: "欧亚交界枢纽节点 · 支持区域流媒体与通用分流",
+  },
+  泰国: {
+    region: "泰国",
+    code: "TH",
+    lon: 100.5,
+    lat: 13.76,
+    zone: "apac",
+    atlasId: ATLAS_COUNTRY_IDS.TH,
+    policyHint: "东南亚节点池 · 协同亚太策略组负载均衡",
+  },
+  印度尼西亚: {
+    region: "印度尼西亚",
+    code: "ID",
+    lon: 106.85,
+    lat: -6.21,
+    zone: "apac",
+    atlasId: ATLAS_COUNTRY_IDS.ID,
+    policyHint: "海岛东南节点 · 纳入多协议统一规则输出",
+  },
+  菲律宾: {
+    region: "菲律宾",
+    code: "PH",
+    lon: 120.98,
+    lat: 14.6,
+    zone: "apac",
+    atlasId: ATLAS_COUNTRY_IDS.PH,
+    policyHint: "东亚南向节点 · 自动纳管健康检测与剔除机制",
+  },
+  巴西: {
+    region: "巴西",
+    code: "BR",
+    lon: -46.63,
+    lat: -23.55,
+    zone: "eu-us",
+    atlasId: ATLAS_COUNTRY_IDS.BR,
+    policyHint: "南美骨干节点 · 拓展美洲跨境策略覆盖范围",
+  },
 };
 
 const FLAG_TO_REGION: Record<string, string> = {
@@ -226,11 +289,75 @@ const FLAG_TO_REGION: Record<string, string> = {
   "🇮🇳": "印度",
   "🇳🇱": "荷兰",
   "🇨🇳": "中国",
+  "🇨🇭": "瑞士",
+  "🇻🇳": "越南",
   "🇫🇷": "法国",
   "🇷🇺": "俄罗斯",
+  "🇹🇷": "土耳其",
   "🇲🇾": "马来西亚",
+  "🇹🇭": "泰国",
+  "🇮🇩": "印度尼西亚",
+  "🇵🇭": "菲律宾",
+  "🇧🇷": "巴西",
   "🇲🇴": "澳门",
 };
+
+const REGION_SEARCH_SYNONYMS: Record<string, { upper: string[]; lower: string[]; emoji?: string }> = {
+  日本: { upper: ["JP"], lower: ["日本", "jp", "tokyo", "osaka", "japan", "narita"], emoji: "🇯🇵" },
+  香港: { upper: ["HK"], lower: ["香港", "hk", "hongkong", "hong-kong"], emoji: "🇭🇰" },
+  美国: { upper: ["US"], lower: ["美国", "usa", "nyc", "losangeles", "los-angeles", "seattle", "sanjose", "san-jose", "silicon", "dallas", "chicago", "miami", "ashburn", "lasvegas", "las-vegas", "las"], emoji: "🇺🇸" },
+  新加坡: { upper: ["SG"], lower: ["新加坡", "sg", "singapore"], emoji: "🇸🇬" },
+  台湾: { upper: ["TW"], lower: ["台湾", "tw", "taipei", "taiwan"], emoji: "🇹🇼" },
+  韩国: { upper: ["KR"], lower: ["韩国", "kr", "seoul", "korea"], emoji: "🇰🇷" },
+  英国: { upper: ["GB", "UK"], lower: ["英国", "uk", "london"], emoji: "🇬🇧" },
+  德国: { upper: ["DE"], lower: ["德国", "frankfurt", "germany"], emoji: "🇩🇪" },
+  荷兰: { upper: ["NL"], lower: ["荷兰", "nl", "amsterdam", "netherlands"], emoji: "🇳🇱" },
+  中国: { upper: ["CN"], lower: ["中国"], emoji: "🇨🇳" },
+  瑞士: { upper: ["CH"], lower: ["瑞士", "zurich", "bern", "brn", "switzerland"], emoji: "🇨🇭" },
+  越南: { upper: ["VN"], lower: ["越南", "vn", "hanoi", "vietnam", "hochiminh"], emoji: "🇻🇳" },
+  法国: { upper: ["FR"], lower: ["法国", "paris", "france"], emoji: "🇫🇷" },
+  加拿大: { upper: ["CA"], lower: ["加拿大", "toronto", "vancouver", "canada"], emoji: "🇨🇦" },
+  澳大利亚: { upper: ["AU"], lower: ["澳大利亚", "sydney", "melbourne", "australia"], emoji: "🇦🇺" },
+  印度: { upper: ["IN"], lower: ["印度", "india", "mumbai"], emoji: "🇮🇳" },
+  俄罗斯: { upper: ["RU"], lower: ["俄罗斯", "moscow", "russia"], emoji: "🇷🇺" },
+  土耳其: { upper: ["TR"], lower: ["土耳其", "istanbul", "turkey"], emoji: "🇹🇷" },
+  马来西亚: { upper: ["MY"], lower: ["马来西亚", "kualalumpur", "malaysia"], emoji: "🇲🇾" },
+  泰国: { upper: ["TH"], lower: ["泰国", "bangkok", "thailand"], emoji: "🇹🇭" },
+  印度尼西亚: { upper: ["ID"], lower: ["印度尼西亚", "jakarta", "indonesia"], emoji: "🇮🇩" },
+  菲律宾: { upper: ["PH"], lower: ["菲律宾", "manila", "philippines"], emoji: "🇵🇭" },
+  巴西: { upper: ["BR"], lower: ["巴西", "saopaulo", "brazil"], emoji: "🇧🇷" },
+  澳门: { upper: ["MO"], lower: ["澳门"], emoji: "🇲🇴" },
+  专用线路: { upper: [], lower: ["专用线路", "家宽", "内网", "专线", "easytier", "tebi", "pxed", "mesh", "home-"] },
+};
+
+function hasToken(text: string, token: string): boolean {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`).test(text);
+}
+
+export function matchRegionSearch(nodeName: string, nodeType: string, rawQuery: string): boolean {
+  const q = rawQuery.trim();
+  if (!q) return true;
+  const lowQ = q.toLowerCase();
+  if (nodeName.toLowerCase().includes(lowQ) || nodeType.toLowerCase().includes(lowQ)) {
+    return true;
+  }
+  const syn = REGION_SEARCH_SYNONYMS[q];
+  if (!syn) return false;
+  if (syn.emoji && nodeName.includes(syn.emoji)) return true;
+  for (const tok of syn.upper) {
+    if (hasToken(nodeName, tok)) return true;
+  }
+  const lowName = nodeName.toLowerCase();
+  for (const hint of syn.lower) {
+    if (/^[a-z0-9-]+$/i.test(hint)) {
+      if (hasToken(lowName, hint)) return true;
+    } else if (lowName.includes(hint)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function resolveClashGeo(region: string, flag?: string): ClashGeoMeta | null {
   const cleanRegion = (region || "").trim();

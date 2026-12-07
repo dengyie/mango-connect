@@ -529,7 +529,11 @@ class HomePageTests(unittest.TestCase):
         os.environ['SHARE_CLASH_DIR'] = self.tmp.name
         import importlib
         importlib.reload(srv_mod)
-        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), srv_mod.Handler)
+
+        class _HarnessServer(ThreadingHTTPServer):
+            request_queue_size = 64
+
+        self.httpd = _HarnessServer(('127.0.0.1', 0), srv_mod.Handler)
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
@@ -629,6 +633,31 @@ class HomePageTests(unittest.TestCase):
                      'id="steps"', 'id="regions"', 'side-nav-group">{item('):
             self.assertNotIn(gone, text)
 
+    def test_node_regions_iso_and_city_hints(self):
+        import render_rules as rr
+        samples = [
+            '[tomorin] CH BRN Buyvm IPv6',
+            '[tomorin] HK LUCID TCP IPv6',
+            '[tomorin] US NYC Buyvm IPv6',
+            '[自建] EasyTier-mesh-socks',
+            '[自建] 🏠home-win-mesh',
+            '[tomorin] VN Hanoi VNPT IPv6',
+            '[tomorin] JP Osaka Oracle IPv6',
+            '[ip-pool] altare-sg-warp-08',
+            '[ip-pool] aws-tokyo-native-v6',
+            '[ip-pool] clash-26805-freebatch-04',
+        ]
+        counts = {item['region']: item['count'] for item in rr.node_regions(samples)}
+        self.assertEqual(counts.get('日本'), 2)
+        self.assertEqual(counts.get('专用线路'), 2)
+        self.assertEqual(counts.get('瑞士'), 1)
+        self.assertEqual(counts.get('香港'), 1)
+        self.assertEqual(counts.get('美国'), 1)
+        self.assertEqual(counts.get('越南'), 1)
+        self.assertEqual(counts.get('新加坡'), 1)
+        self.assertEqual(counts.get('其他'), 1)
+        self.assertNotIn('法国', counts)
+
     def test_unknown_path_still_404_json(self):
         import urllib.error
         with self.assertRaises(urllib.error.HTTPError) as cm:
@@ -641,7 +670,7 @@ class HomePageTests(unittest.TestCase):
         boot = _parse_bootstrap(self, body)
         self.assertEqual(boot['page'], 'landing')
         self.assertEqual(boot['role'], 'anon')
-        app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
+        app_js = ''.join(p.read_text(encoding='utf-8') for p in sorted(_STATIC_UI_DIR.glob('*.js')))
         self.assertIn('/login', app_js)
 
 
@@ -1276,7 +1305,11 @@ class AccountHarness(unittest.TestCase):
         os.environ['SHARE_PUBLIC_HOST'] = 'http://127.0.0.1.local'
         import importlib
         importlib.reload(srv_mod)
-        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), srv_mod.Handler)
+
+        class _HarnessServer(ThreadingHTTPServer):
+            request_queue_size = 64
+
+        self.httpd = _HarnessServer(('127.0.0.1', 0), srv_mod.Handler)
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         import users as us
@@ -1983,7 +2016,7 @@ class AccountHttpTests(AccountHarness):
         self.assertEqual(a_boot['role'], 'admin')
         self.assertTrue(a_boot['logoutCsrf'])
 
-        app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
+        app_js = ''.join(p.read_text(encoding='utf-8') for p in sorted(_STATIC_UI_DIR.glob('*.js')))
         app_css = (_STATIC_UI_DIR / 'app.css').read_text(encoding='utf-8')
         self.assertIn('审计流水', app_js)
         self.assertIn('退出登录', app_js)
@@ -2141,7 +2174,7 @@ class AccountHttpTests(AccountHarness):
         self.assertEqual(status, 200)
         a_boot = _parse_bootstrap(self, a.decode())
         self.assertEqual(a_boot['page'], 'admin')
-        app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
+        app_js = ''.join(p.read_text(encoding='utf-8') for p in sorted(_STATIC_UI_DIR.glob('*.js')))
         self.assertIn('mango-connect-theme', app_js)
         # login page: anti-flash resolver only, no data-mode="dark" in raw SSR HTML
         status, _, l = self._req('/login')
@@ -3511,14 +3544,35 @@ class ClientsHttpTests(AccountHarness):
         self.assertEqual(b304_body, b'')
 
         _, _, landing_raw = self._req('/')
+        landing_html = landing_raw.decode('utf-8')
         self.assertRegex(
-            landing_raw.decode('utf-8'),
+            landing_html,
             r'<link rel="modulepreload" href="/static/ui/app\.js\?v=[0-9a-f]+"',
         )
+        self.assertIn('/static/ui/chunk-page-landing.js', landing_html)
+        self.assertNotIn('/static/ui/chunk-page-admin.js', landing_html)
+
+        ch_status, ch_headers, ch_body = self._req(
+            '/static/ui/chunk-page-landing.js',
+            headers={'Accept-Encoding': 'gzip, deflate'},
+        )
+        self.assertEqual(ch_status, 200)
+        self.assertEqual(ch_headers.get('Cache-Control'), 'no-cache')
+        self.assertEqual(ch_headers.get('Content-Encoding'), 'gzip')
+        self.assertEqual(ch_headers.get('Vary'), 'Accept-Encoding')
+        ch_etag = ch_headers.get('ETag') or ''
+        self.assertTrue(ch_etag)
+        ch304_status, _, ch304_body = self._req(
+            '/static/ui/chunk-page-landing.js',
+            headers={'If-None-Match': ch_etag},
+        )
+        self.assertEqual(ch304_status, 304)
+        self.assertEqual(ch304_body, b'')
 
         for bad_path in (
             '/static/ui/../server.py',
             '/static/ui/unknown.js',
+            '/static/ui/bad_chunk.js',
             '/static/ui/../../etc/passwd',
         ):
             b_status, _, _ = self._req(bad_path)

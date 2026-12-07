@@ -49,6 +49,12 @@ interface GlobePalette {
   arcLine: string;
   arcActive: string;
   pulse: string;
+  labelBg: string;
+  labelBgActive: string;
+  labelBorder: string;
+  labelBorderActive: string;
+  labelText: string;
+  labelTextActive: string;
 }
 
 const DARK_PALETTE: GlobePalette = {
@@ -65,6 +71,12 @@ const DARK_PALETTE: GlobePalette = {
   arcLine: "rgba(245, 158, 11, 0.36)",
   arcActive: "rgba(253, 224, 71, 0.72)",
   pulse: "#fef08a",
+  labelBg: "rgba(18, 17, 20, 0.82)",
+  labelBgActive: "rgba(46, 27, 19, 0.92)",
+  labelBorder: "rgba(255, 224, 184, 0.18)",
+  labelBorderActive: "rgba(253, 224, 71, 0.65)",
+  labelText: "#f3efe8",
+  labelTextActive: "#fde68a",
 };
 
 const LIGHT_PALETTE: GlobePalette = {
@@ -81,6 +93,12 @@ const LIGHT_PALETTE: GlobePalette = {
   arcLine: "rgba(194, 65, 12, 0.36)",
   arcActive: "rgba(234, 88, 12, 0.72)",
   pulse: "#f59e0b",
+  labelBg: "rgba(255, 252, 246, 0.88)",
+  labelBgActive: "rgba(253, 240, 231, 0.96)",
+  labelBorder: "rgba(140, 102, 58, 0.24)",
+  labelBorderActive: "rgba(194, 65, 12, 0.65)",
+  labelText: "#1c1917",
+  labelTextActive: "#9a3412",
 };
 
 const RAD = Math.PI / 180;
@@ -408,6 +426,59 @@ export const ClashNodeGlobe: React.FC<ClashNodeGlobeProps> = ({
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+
+      // 6. On-canvas collision-avoiding region pill callouts (focused + top front hubs)
+      const labelCandidates = [...beaconScreenPoints].sort((a, b) => {
+        const aFocus = a.region.region === activeRegion || a.region.region === hoverName ? 1 : 0;
+        const bFocus = b.region.region === activeRegion || b.region.region === hoverName ? 1 : 0;
+        if (aFocus !== bFocus) return bFocus - aFocus;
+        return b.region.count - a.region.count;
+      });
+      const occupiedBoxes: { x0: number; y0: number; x1: number; y1: number }[] = [];
+      let drawnLabels = 0;
+      ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textBaseline = "middle";
+      for (const b of labelCandidates) {
+        if (drawnLabels >= 5) break;
+        const isFocus = b.region.region === activeRegion || b.region.region === hoverName;
+        const tagText = `${b.region.meta.code} ${b.region.count}`;
+        const metrics = typeof ctx.measureText === "function" ? ctx.measureText(tagText) : { width: tagText.length * 6 };
+        const boxW = Math.ceil(metrics.width) + 12;
+        const boxH = 18;
+        const placeRight = b.x < cx + 56;
+        const rawX = placeRight ? b.x + b.r + 6 : b.x - b.r - 6 - boxW;
+        const x0 = Math.max(6, Math.min(GLOBE_SIZE - boxW - 6, rawX));
+        const y0 = Math.max(6, Math.min(GLOBE_SIZE - boxH - 6, b.y - boxH / 2));
+        const x1 = x0 + boxW;
+        const y1 = y0 + boxH;
+        const overlaps = occupiedBoxes.some(
+          (o) => !(x1 + 4 < o.x0 || x0 - 4 > o.x1 || y1 + 3 < o.y0 || y0 - 3 > o.y1)
+        );
+        if (overlaps) continue;
+        occupiedBoxes.push({ x0, y0, x1, y1 });
+        drawnLabels += 1;
+
+        ctx.fillStyle = isFocus ? palette.labelBgActive : palette.labelBg;
+        ctx.strokeStyle = isFocus ? palette.labelBorderActive : palette.labelBorder;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        const rad = 5;
+        ctx.moveTo(x0 + rad, y0);
+        ctx.lineTo(x1 - rad, y0);
+        ctx.quadraticCurveTo(x1, y0, x1, y0 + rad);
+        ctx.lineTo(x1, y1 - rad);
+        ctx.quadraticCurveTo(x1, y1, x1 - rad, y1);
+        ctx.lineTo(x0 + rad, y1);
+        ctx.quadraticCurveTo(x0, y1, x0, y1 - rad);
+        ctx.lineTo(x0, y0 + rad);
+        ctx.quadraticCurveTo(x0, y0, x0 + rad, y0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isFocus ? palette.labelTextActive : palette.labelText;
+        ctx.fillText(tagText, x0 + 6, y0 + boxH / 2 + 0.5);
+      }
 
       canvas.dataset.rotation = rotLonRef.current.toFixed(1);
       ctx.restore();

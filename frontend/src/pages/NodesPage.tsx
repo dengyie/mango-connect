@@ -15,6 +15,7 @@ import { StatusIndicator, type StatusType } from "../components/awesome-ui/Statu
 import { Tabs, type TabItem } from "../components/awesome-ui/Tabs";
 import { Tag, type TagTone } from "../components/awesome-ui/Tag";
 import { UiIcon } from "../components/awesome-ui/UiIcon";
+import { matchRegionSearch } from "../components/globe/clashGeo";
 import { copyText } from "../lib/clipboard";
 import { fmtIsoLocal } from "../lib/format";
 import { useToast } from "../lib/toast";
@@ -102,7 +103,10 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
 
   const [statusTab, setStatusTab] = useState<FilterTabId>("all");
   const [protocolFilter, setProtocolFilter] = useState<string>("all");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return (new URLSearchParams(window.location.search).get("q") || "").trim();
+  });
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [selectedNode, setSelectedNode] = useState<PoolNode | null>(null);
   const [sortState, setSortState] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
@@ -250,7 +254,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
         const proto = String(node.type || "unknown").toLowerCase();
         if (proto !== protocolFilter) return false;
       }
-      if (term && !String(node.name || "").toLowerCase().includes(term)) {
+      if (term && !matchRegionSearch(String(node.name || ""), String(node.type || ""), term)) {
         return false;
       }
       return true;
@@ -299,18 +303,42 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
         removable: true,
       });
     }
+    if (search.trim()) {
+      list.push({
+        label: "筛选",
+        value: search.trim(),
+        valueTone: "accent",
+        removable: true,
+      });
+    }
     return list;
-  }, [statusTab, protocolFilter, statusTabs]);
+  }, [statusTab, protocolFilter, statusTabs, search]);
 
   const hasFilters = statusTab !== "all" || protocolFilter !== "all" || search.trim() !== "";
+
+  const clearUrlQueryIfNeeded = () => {
+    if (
+      typeof window !== "undefined" &&
+      window.location.search.includes("q=") &&
+      typeof window.history?.replaceState === "function"
+    ) {
+      window.history.replaceState(null, "", window.location.pathname || "/nodes");
+    }
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearch(value);
+    if (!value.trim()) clearUrlQueryIfNeeded();
+  };
 
   const handleChipRemove = (_index: number, chip: FilterChip) => {
     if (chip.label === "状态") setStatusTab("all");
     if (chip.label === "协议") setProtocolFilter("all");
+    if (chip.label === "筛选") handleSearchChange("");
   };
 
   const clearAllFilters = () => {
-    setSearch("");
+    handleSearchChange("");
     setStatusTab("all");
     setProtocolFilter("all");
   };
@@ -505,7 +533,7 @@ const NodesInner: React.FC<NodesPageProps> = ({ data }) => {
           actionLabel={hasFilters ? "重置筛选" : undefined}
           actionIcon="refresh"
           onAction={clearAllFilters}
-          onSearch={setSearch}
+          onSearch={handleSearchChange}
           onChipRemove={handleChipRemove}
           className="mc-glass"
         />

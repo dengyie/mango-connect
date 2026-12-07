@@ -682,7 +682,7 @@ class ReviewHardeningUnitTests(unittest.TestCase):
         self.assertEqual(boot['statusReason'], 'disabled')
         self.assertNotIn('tebi', html.lower())
 
-        app_js = (_STATIC_UI_DIR / 'app.js').read_text(encoding='utf-8')
+        app_js = ''.join(p.read_text(encoding='utf-8') for p in sorted(_STATIC_UI_DIR.glob('*.js')))
         self.assertIn('账号已被停用', app_js)
         self.assertIn('gl_Position', app_js)
         self.assertIn('uVelocity', app_js)

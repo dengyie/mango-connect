@@ -79,11 +79,51 @@ REGION_FLAGS = [
     ('US', '美国'), ('JP', '日本'), ('HK', '香港'), ('TW', '台湾'),
     ('SG', '新加坡'), ('GB', '英国'), ('UK', '英国'), ('KR', '韩国'),
     ('AU', '澳大利亚'), ('CA', '加拿大'), ('DE', '德国'), ('IN', '印度'),
-    ('NL', '荷兰'), ('CN', '中国'),
+    ('NL', '荷兰'), ('CN', '中国'), ('CH', '瑞士'), ('VN', '越南'),
+    ('FR', '法国'), ('RU', '俄罗斯'), ('TR', '土耳其'), ('MY', '马来西亚'),
+    ('TH', '泰国'), ('ID', '印度尼西亚'), ('PH', '菲律宾'), ('BR', '巴西'),
+    ('MO', '澳门'),
 ]
 _REGION_FLAG_RE = re.compile('[\U0001F1E6-\U0001F1FF]{2}')
 _FLAG_NAMES = {''.join(chr(0x1F1E6 + ord(ch) - 65) for ch in code): rname
                for code, rname in REGION_FLAGS}
+_CODE_TO_REGION = {code: rname for code, rname in REGION_FLAGS}
+_UPPER_ISO_RE = re.compile(
+    r'(?<![A-Za-z0-9])(US|JP|HK|TW|SG|GB|UK|KR|AU|CA|DE|NL|CN|CH|VN|FR|RU|TR|MY|TH|BR|MO)(?![A-Za-z0-9])'
+)
+_LOWER_HINT_TO_REGION = {
+    'jp': '日本', 'tokyo': '日本', 'osaka': '日本', 'japan': '日本', 'narita': '日本',
+    'sg': '新加坡', 'singapore': '新加坡',
+    'hk': '香港', 'hongkong': '香港', 'hong-kong': '香港',
+    'tw': '台湾', 'taipei': '台湾', 'taiwan': '台湾',
+    'kr': '韩国', 'seoul': '韩国', 'korea': '韩国',
+    'usa': '美国', 'nyc': '美国', 'losangeles': '美国', 'los-angeles': '美国',
+    'seattle': '美国', 'sanjose': '美国', 'san-jose': '美国', 'silicon': '美国',
+    'dallas': '美国', 'chicago': '美国', 'miami': '美国', 'ashburn': '美国',
+    'lasvegas': '美国', 'las-vegas': '美国',
+    'uk': '英国', 'london': '英国',
+    'frankfurt': '德国', 'germany': '德国',
+    'nl': '荷兰', 'amsterdam': '荷兰', 'netherlands': '荷兰',
+    'zurich': '瑞士', 'bern': '瑞士', 'switzerland': '瑞士',
+    'vn': '越南', 'hanoi': '越南', 'vietnam': '越南', 'hochiminh': '越南',
+    'paris': '法国', 'france': '法国',
+    'toronto': '加拿大', 'vancouver': '加拿大', 'canada': '加拿大',
+    'sydney': '澳大利亚', 'melbourne': '澳大利亚', 'australia': '澳大利亚',
+    'india': '印度', 'mumbai': '印度',
+    'moscow': '俄罗斯', 'russia': '俄罗斯',
+    'istanbul': '土耳其', 'turkey': '土耳其',
+    'kualalumpur': '马来西亚', 'malaysia': '马来西亚',
+    'bangkok': '泰国', 'thailand': '泰国',
+    'jakarta': '印度尼西亚', 'indonesia': '印度尼西亚',
+    'manila': '菲律宾', 'philippines': '菲律宾',
+    'saopaulo': '巴西', 'brazil': '巴西',
+}
+_CITY_HINT_RE = re.compile(
+    r'(?<![a-z0-9])('
+    + '|'.join(sorted((re.escape(k) for k in _LOWER_HINT_TO_REGION), key=len, reverse=True))
+    + r')(?![a-z0-9])',
+    re.IGNORECASE,
+)
 
 
 def node_regions(names: List[str]) -> List[Dict[str, Any]]:
@@ -105,7 +145,18 @@ def node_regions(names: List[str]) -> List[Dict[str, Any]]:
                     region, flag = rname, ''
                     break
         if region is None:
-            if any(k in text for k in ('家宽', 'EasyTier', 'Tebi', 'Pxed', '内网', '专线')):
+            iso_m = _UPPER_ISO_RE.search(text)
+            if iso_m:
+                region, flag = _CODE_TO_REGION[iso_m.group(1)], ''
+        if region is None:
+            hint_m = _CITY_HINT_RE.search(text)
+            if hint_m:
+                region, flag = _LOWER_HINT_TO_REGION[hint_m.group(1).lower()], ''
+        if region is None:
+            low = text.lower()
+            if any(k in text for k in ('家宽', '内网', '专线')) or any(
+                k in low for k in ('easytier', 'tebi', 'pxed', 'mesh', 'home-')
+            ):
                 region, flag = '专用线路', ''
             else:
                 region, flag = '其他', ''

@@ -193,6 +193,8 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(atlas.includes(ATLAS_COUNTRY_IDS.US)).toBe(true);
       expect(atlas.includes(ATLAS_COUNTRY_IDS.JP)).toBe(true);
       expect(atlas.includes(ATLAS_COUNTRY_IDS.CN)).toBe(true);
+      expect(atlas.includes(ATLAS_COUNTRY_IDS.CH)).toBe(true);
+      expect(atlas.includes(ATLAS_COUNTRY_IDS.VN)).toBe(true);
 
       const partitioned = partitionLandingRegions(
         [
@@ -272,6 +274,36 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(document.querySelectorAll('a[href="/clients"]').length).toBe(0);
       expect(screen.queryByText("进入用户中心")).not.toBeInTheDocument();
       expect(document.body.textContent).not.toMatch(/mango-share/i);
+    });
+
+    it("links ClashGlobeSection inspector to /nodes?q=<region> when authenticated", async () => {
+      const user = userEvent.setup();
+
+      render(
+        <App
+          bootstrap={{
+            page: "landing",
+            role: "user",
+            logoutCsrf: "csrf",
+            nodeCount: 45,
+            regions: [
+              { region: "香港", count: 19 },
+              { region: "日本", count: 26 },
+            ],
+            clients: ["Clash / Mihomo"],
+            formatCount: 5,
+          }}
+        />
+      );
+
+      const globeSection = document.querySelector("[data-globe-section]") as HTMLElement;
+      const jpBtn = globeSection.querySelector('[data-globe-region-btn="日本"]') as HTMLButtonElement;
+      await user.click(jpBtn);
+      const inspector = globeSection.querySelector("[data-globe-inspector]") as HTMLElement;
+      expect(within(inspector).getByRole("link", { name: "查看实时节点延迟" })).toHaveAttribute(
+        "href",
+        `/nodes?q=${encodeURIComponent("日本")}`
+      );
     });
   });
 
@@ -805,6 +837,44 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       });
       expect(await screen.findByText("节点状态已刷新")).toBeInTheDocument();
       expect(within(statusTablist).getByRole("tab", { name: /可用/ })).toHaveTextContent("可用2");
+    });
+
+    it("initializes filter from ?q= deep-link with region synonym matching and cleans URL on reset", async () => {
+      const user = userEvent.setup();
+      const origSearch = window.location.search;
+      window.history.replaceState(null, "", `/nodes?q=${encodeURIComponent("日本")}`);
+      try {
+        render(
+          <App
+            bootstrap={{
+              page: "nodes",
+              role: "user",
+              logoutCsrf: "logout-csrf",
+              nodes: [
+                { name: "[ip-pool] aws-tokyo-warp-01", type: "wireguard", status: "alive", delay: 88, fails: 0, udp: true },
+                { name: "[tomorin] JP Osaka Oracle IPv6", type: "vless", status: "alive", delay: 112, fails: 0, udp: true },
+                { name: "[tomorin] CH BRN Buyvm IPv6", type: "trojan", status: "alive", delay: 185, fails: 0, udp: false },
+              ],
+              aligned: true,
+              alignedAt: "2026-12-08T01:00:00Z",
+              error: "",
+            }}
+          />
+        );
+
+        const searchInput = document.querySelector("[data-toolbar-search]") as HTMLInputElement;
+        expect(searchInput.value).toBe("日本");
+        expect(screen.getByText("[ip-pool] aws-tokyo-warp-01")).toBeInTheDocument();
+        expect(screen.getByText("[tomorin] JP Osaka Oracle IPv6")).toBeInTheDocument();
+        expect(screen.queryByText("[tomorin] CH BRN Buyvm IPv6")).not.toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "重置筛选" }));
+        expect(searchInput.value).toBe("");
+        expect(window.location.search).toBe("");
+        expect(screen.getByText("[tomorin] CH BRN Buyvm IPv6")).toBeInTheDocument();
+      } finally {
+        window.history.replaceState(null, "", origSearch || "/");
+      }
     });
   });
 

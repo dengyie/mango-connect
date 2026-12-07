@@ -6,6 +6,7 @@ import base64
 import hashlib
 import html
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -170,10 +171,26 @@ def _qr_targets(url: str) -> List[Tuple[str, str, str, str]]:
     ]
 
 
+def _page_preload_links(bootstrap_payload: Dict[str, Any]) -> str:
+    """Emit modulepreload links matching the exact URLs fetched by app.js."""
+    candidates = ['chunk-vendor-react.js', 'chunk-ambient-backdrop.js']
+    page = str((bootstrap_payload or {}).get('page') or '')
+    if re.match(r'^[a-z0-9-]+$', page):
+        if page == 'landing':
+            candidates.append('chunk-clash-globe.js')
+        candidates.append(f'chunk-page-{page}.js')
+    tags: List[str] = []
+    for name in candidates:
+        if (_STATIC_UI_DIR / name).is_file():
+            tags.append(f'<link rel="modulepreload" href="/static/ui/{_esc(name)}">')
+    return '\n'.join(tags) + ('\n' if tags else '')
+
+
 def _shell(title: str, bootstrap_payload: Dict[str, Any], *, noscript_msg: str = '') -> str:
     """Render minimal SSR document embedding JSON bootstrap for the React client bundle."""
     css_href = static_asset_url('app.css')
     js_src = static_asset_url('app.js')
+    chunk_preloads = _page_preload_links(bootstrap_payload)
     ns = noscript_msg or f'请启用 JavaScript 以访问 {VISIBLE_BRAND}。'
     return (
         '<!doctype html>\n'
@@ -187,6 +204,7 @@ def _shell(title: str, bootstrap_payload: Dict[str, Any], *, noscript_msg: str =
         f'<title>{_esc(title)}</title>\n'
         f'<link rel="stylesheet" href="{_esc(css_href)}">\n'
         f'<link rel="modulepreload" href="{_esc(js_src)}" fetchpriority="high">\n'
+        f'{chunk_preloads}'
         f'{_THEME_HEAD}\n'
         '</head>\n'
         '<body>\n'
