@@ -15,7 +15,7 @@ import { StatusIndicator, type StatusType } from "../components/awesome-ui/Statu
 import { Tabs, type TabItem } from "../components/awesome-ui/Tabs";
 import { Tag, type TagTone } from "../components/awesome-ui/Tag";
 import { UiIcon } from "../components/awesome-ui/UiIcon";
-import { matchRegionSearch } from "../components/globe/clashGeo";
+import { matchRegionSearch } from "../lib/regionSearch";
 import { copyText } from "../lib/clipboard";
 import { fmtIsoLocal } from "../lib/format";
 import { useToast } from "../lib/toast";

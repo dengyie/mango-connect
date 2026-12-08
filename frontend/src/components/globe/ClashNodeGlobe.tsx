@@ -484,8 +484,6 @@ export const ClashNodeGlobe: React.FC<ClashNodeGlobeProps> = ({
       ctx.restore();
     };
 
-    paintRef.current = draw;
-
     let raf = 0;
     let lastDraw = 0;
 
@@ -543,12 +541,18 @@ export const ClashNodeGlobe: React.FC<ClashNodeGlobeProps> = ({
     }
 
     const syncAnimation = () => {
-      stopLoop();
       draw();
       if (shouldAnimate()) {
-        raf = requestAnimationFrame(step);
+        if (raf === 0) {
+          lastDraw = 0;
+          raf = requestAnimationFrame(step);
+        }
+      } else {
+        stopLoop();
       }
     };
+
+    paintRef.current = syncAnimation;
 
     const pickRegionAt = (clientX: number, clientY: number): string | null => {
       const rect = canvas.getBoundingClientRect();

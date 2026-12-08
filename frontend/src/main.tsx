@@ -1,9 +1,8 @@
 import React from "react";
-import { createRoot } from "react-dom/client";
 import "./styles/app.css";
 import { readBootstrap } from "./lib/bootstrap";
+import { mountBootstrapApp } from "./lib/bootstrapMount";
 import { initTheme } from "./lib/theme";
-import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import type { PageBootstrap } from "./types/bootstrap";
 
 initTheme();
@@ -61,16 +60,10 @@ async function loadPageNode(bootstrap: PageBootstrap): Promise<React.ReactNode> 
   }
 }
 
-async function bootstrapApp() {
+function bootstrapApp(): void {
   const rootEl = document.getElementById("mc-root");
   if (!rootEl) return;
-  const bootstrap = readBootstrap(document);
-  const pageNode = await loadPageNode(bootstrap);
-  createRoot(rootEl).render(
-    <React.StrictMode>
-      <AppErrorBoundary>{pageNode}</AppErrorBoundary>
-    </React.StrictMode>
-  );
+  void mountBootstrapApp(rootEl, () => readBootstrap(document), loadPageNode);
 }
 
-void bootstrapApp();
+bootstrapApp();

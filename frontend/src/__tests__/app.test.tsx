@@ -1,13 +1,16 @@
 import "./setup";
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../App";
 import { AppShell } from "../layout/AppShell";
 import { QrImportCard } from "../components/QrImportCard";
 import { ATLAS_COUNTRY_IDS, ATLAS_HEIGHT, ATLAS_WIDTH, decodeWorldAtlas } from "../components/globe/worldAtlasData";
 import { buildClashRoutingArcs, partitionLandingRegions, projectLatLon } from "../components/globe/clashGeo";
+import { ClashNodeGlobe } from "../components/globe/ClashNodeGlobe";
+import { mountBootstrapApp } from "../lib/bootstrapMount";
+import { matchRegionSearch } from "../lib/regionSearch";
 import type { PageBootstrap, QrTarget } from "../types/bootstrap";
 
 const SAMPLE_SVG =
@@ -304,6 +307,84 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
         "href",
         `/nodes?q=${encodeURIComponent("日本")}`
       );
+    });
+
+    it("restarts ClashNodeGlobe animation loop after pausing on resume or rotate controls", async () => {
+      const user = userEvent.setup();
+      const noop = () => undefined;
+      const mockCtx = new Proxy(
+        {
+          save: noop,
+          restore: noop,
+          setTransform: noop,
+          clearRect: noop,
+          beginPath: noop,
+          closePath: noop,
+          arc: noop,
+          moveTo: noop,
+          lineTo: noop,
+          quadraticCurveTo: noop,
+          fill: noop,
+          stroke: noop,
+          fillText: noop,
+          setLineDash: noop,
+          measureText: (t: string) => ({ width: t.length * 6 }),
+          createRadialGradient: () => ({ addColorStop: noop }),
+          createLinearGradient: () => ({ addColorStop: noop }),
+          canvas: { width: 420, height: 420, dataset: {} },
+        },
+        { get: (target, prop) => (prop in target ? (target as Record<string | symbol, unknown>)[prop] : noop) }
+      );
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+        mockCtx as unknown as CanvasRenderingContext2D
+      );
+      let rafSeq = 0;
+      const rafState = { queued: null as FrameRequestCallback | null };
+      const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+        rafSeq += 1;
+        rafState.queued = cb;
+        return rafSeq;
+      });
+      vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {
+        rafState.queued = null;
+      });
+
+      const { mapped } = partitionLandingRegions([
+        { region: "日本", count: 12 },
+        { region: "美国", count: 8 },
+      ], 20);
+      render(
+        <ClashNodeGlobe
+          mappedRegions={mapped}
+          selectedRegion="日本"
+          hoveredRegion={null}
+          showArcs
+          onSelect={noop}
+          onHover={noop}
+        />
+      );
+
+      // Pause globe spin -> RAF stops scheduling new animation loops
+      await user.click(screen.getByRole("button", { name: "暂停自转" }));
+      expect(rafState.queued).toBeNull();
+      rafSpy.mockClear();
+
+      // Rotate while paused: targetRef transition must re-enter requestAnimationFrame
+      await user.click(screen.getByRole("button", { name: "向右旋转地球" }));
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+
+      // Let the finite target transition settle until RAF goes idle (queued === null)
+      for (let i = 0; i < 40 && rafState.queued; i += 1) {
+        const cb = rafState.queued;
+        rafState.queued = null;
+        cb((i + 1) * 80);
+      }
+      expect(rafState.queued).toBeNull();
+
+      // Resume continuous spin from idle: must re-enter requestAnimationFrame
+      rafSpy.mockClear();
+      await user.click(screen.getByRole("button", { name: "继续自转" }));
+      expect(rafSpy).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -875,6 +956,13 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       } finally {
         window.history.replaceState(null, "", origSearch || "/");
       }
+    });
+
+    it("matches special-line prefixes (home-*, tebi*) and prevents freebatch -> 法国 false positives", () => {
+      expect(matchRegionSearch("[自建] home-nas", "vless", "专用线路")).toBe(true);
+      expect(matchRegionSearch("[自建] tebi01-relay", "vless", "专用线路")).toBe(true);
+      expect(matchRegionSearch("[自建] 🏠home-win-mesh", "vless", "专用线路")).toBe(true);
+      expect(matchRegionSearch("[ip-pool] clash-26805-freebatch-04", "vmess", "法国")).toBe(false);
     });
   });
 
@@ -1569,5 +1657,34 @@ describe("2. Global Chrome & Controls", () => {
     await user.click(screen.getByRole("button", { name: "放大二维码" }));
     const modal = screen.getByRole("dialog", { name: "Sing-Box · 扫码导入" });
     expect(modal).toBeInTheDocument();
+  });
+
+  it("mountBootstrapApp renders fallback error card when dynamic route chunk loading rejects", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    try {
+      await act(async () => {
+        await mountBootstrapApp(
+          host,
+          () => ({
+            page: "login",
+            csrf: "c",
+            error: "",
+            username: "",
+            brandName: "mango-connect",
+          }),
+          async () => {
+            throw new Error("chunk failed");
+          }
+        );
+      });
+
+      expect(await within(host).findByText("页面加载失败")).toBeInTheDocument();
+      expect(within(host).getByText("chunk failed")).toBeInTheDocument();
+      expect(within(host).getByRole("button", { name: "刷新重试" })).toBeInTheDocument();
+      expect(within(host).getByRole("link", { name: "返回首页" })).toHaveAttribute("href", "/");
+    } finally {
+      host.remove();
+    }
   });
 });
