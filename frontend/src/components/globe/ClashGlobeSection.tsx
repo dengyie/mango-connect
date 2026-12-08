@@ -1,105 +1,51 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React from "react";
 import { SegmentedControl } from "../awesome-ui/SegmentedControl";
 import { Tag } from "../awesome-ui/Tag";
 import { UiIcon } from "../awesome-ui/UiIcon";
-import { ClashNodeGlobe, type GlobeFocusTarget } from "./ClashNodeGlobe";
 import {
   formatCoords,
-  partitionLandingRegions,
   type ClashFocusZone,
-  type LandingRegionInput,
+  type MappedGlobeRegion,
+  type PartitionedLandingRegions,
 } from "./clashGeo";
 
 export interface ClashGlobeSectionProps {
-  regions: LandingRegionInput[];
+  partitioned: PartitionedLandingRegions;
   totalNodes: number;
   authed: boolean;
-  selectedRegion: string | null;
+  focusZone: ClashFocusZone;
+  activeRegion: MappedGlobeRegion | null;
+  onZoneChange: (zone: ClashFocusZone) => void;
   onSelectRegion: (region: string) => void;
+  asideSlot: React.ReactNode;
 }
 
-const FOCUS_OPTIONS: { value: ClashFocusZone; label: string; lon: number; lat: number }[] = [
-  { value: "all", label: "全部地区", lon: 112, lat: 20 },
-  { value: "apac", label: "亚太主力", lon: 118, lat: 20 },
-  { value: "eu-us", label: "欧美节点", lon: -42, lat: 36 },
+const FOCUS_OPTIONS: { value: ClashFocusZone; label: string }[] = [
+  { value: "all", label: "全部地区" },
+  { value: "apac", label: "亚太主力" },
+  { value: "eu-us", label: "欧美节点" },
 ];
 
 const PROTOCOL_FORMATS = ["clash", "singbox", "surge", "qx", "uri"] as const;
 
 export const ClashGlobeSection: React.FC<ClashGlobeSectionProps> = ({
-  regions,
+  partitioned,
   totalNodes,
   authed,
-  selectedRegion,
+  focusZone,
+  activeRegion,
+  onZoneChange,
   onSelectRegion,
+  asideSlot,
 }) => {
-  const partitioned = useMemo(
-    () => partitionLandingRegions(regions, totalNodes),
-    [regions, totalNodes]
-  );
+  const filteredRegions =
+    focusZone === "all"
+      ? partitioned.mapped
+      : partitioned.mapped.filter((item) => item.meta.zone === focusZone);
 
-  const [focusZone, setFocusZone] = useState<ClashFocusZone>("all");
-  const [hoveredRegion, setHoveredRegion] = useState<string | null>(null);
-  const [showArcs, setShowArcs] = useState(true);
-  const [focusTarget, setFocusTarget] = useState<GlobeFocusTarget | null>(null);
-
-  const filteredRegions = useMemo(() => {
-    if (focusZone === "all") return partitioned.mapped;
-    return partitioned.mapped.filter((item) => item.meta.zone === focusZone);
-  }, [focusZone, partitioned.mapped]);
-
-  const activeRegion = useMemo(() => {
-    if (selectedRegion) {
-      const matched = partitioned.mapped.find((r) => r.region === selectedRegion);
-      if (matched) return matched;
-    }
-    return filteredRegions[0] ?? partitioned.mapped[0] ?? null;
-  }, [filteredRegions, partitioned.mapped, selectedRegion]);
-
-  // Rotate globe smoothly when parent selects a region (e.g. clicking a SpotlightGlareCard)
-  useEffect(() => {
-    if (!selectedRegion) return;
-    const matched = partitioned.mapped.find((r) => r.region === selectedRegion);
-    if (!matched) return;
-    setFocusTarget((prev) => ({
-      lon: matched.meta.lon,
-      lat: matched.meta.lat,
-      nonce: (prev?.nonce ?? 0) + 1,
-    }));
-  }, [partitioned.mapped, selectedRegion]);
-
-  const handleZoneChange = (val: string) => {
+  const handleZoneSelect = (val: string) => {
     const nextZone = (val === "apac" || val === "eu-us" ? val : "all") as ClashFocusZone;
-    setFocusZone(nextZone);
-    const preset = FOCUS_OPTIONS.find((opt) => opt.value === nextZone);
-    if (preset) {
-      setFocusTarget((prev) => ({
-        lon: preset.lon,
-        lat: preset.lat,
-        nonce: (prev?.nonce ?? 0) + 1,
-      }));
-    }
-  };
-
-  const handleRegionPick = (region: string) => {
-    onSelectRegion(region);
-    const matched = partitioned.mapped.find((r) => r.region === region);
-    if (matched) {
-      setFocusTarget((prev) => ({
-        lon: matched.meta.lon,
-        lat: matched.meta.lat,
-        nonce: (prev?.nonce ?? 0) + 1,
-      }));
-    }
-  };
-
-  const handleResetView = () => {
-    setFocusZone("all");
-    setFocusTarget((prev) => ({
-      lon: 112,
-      lat: 20,
-      nonce: (prev?.nonce ?? 0) + 1,
-    }));
+    onZoneChange(nextZone);
   };
 
   return (
@@ -121,7 +67,7 @@ export const ClashGlobeSection: React.FC<ClashGlobeSectionProps> = ({
                 GLOBAL CLASH TOPOLOGY
               </p>
               <h3 className="font-serif-display mt-1 text-xl font-semibold tracking-tight text-[var(--ink)] sm:text-2xl">
-                全球节点拓扑地球
+                全球节点拓扑与区域调度
               </h3>
               <p className="mt-1 text-xs text-[var(--ink-2)]">
                 共{" "}
@@ -147,9 +93,9 @@ export const ClashGlobeSection: React.FC<ClashGlobeSectionProps> = ({
             </div>
 
             <SegmentedControl
-              options={FOCUS_OPTIONS.map(({ value, label }) => ({ value, label }))}
+              options={FOCUS_OPTIONS}
               value={focusZone}
-              onChange={handleZoneChange}
+              onChange={handleZoneSelect}
               variant="pill"
               size="sm"
               ariaLabel="选择地球聚焦区域"
@@ -171,7 +117,7 @@ export const ClashGlobeSection: React.FC<ClashGlobeSectionProps> = ({
                     type="button"
                     data-globe-region-btn={item.region}
                     aria-pressed={isSelected}
-                    onClick={() => handleRegionPick(item.region)}
+                    onClick={() => onSelectRegion(item.region)}
                     className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all ${
                       isSelected
                         ? "border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--accent-ink)] ring-1 ring-[var(--accent)]/40"
@@ -283,18 +229,8 @@ export const ClashGlobeSection: React.FC<ClashGlobeSectionProps> = ({
           )}
         </div>
 
-        {/* Right Interactive 3D Dot-Matrix Globe */}
-        <ClashNodeGlobe
-          mappedRegions={partitioned.mapped}
-          selectedRegion={activeRegion?.region ?? null}
-          hoveredRegion={hoveredRegion}
-          focusTarget={focusTarget}
-          showArcs={showArcs}
-          onSelect={handleRegionPick}
-          onHover={setHoveredRegion}
-          onToggleArcs={() => setShowArcs((prev) => !prev)}
-          onResetView={handleResetView}
-        />
+        {/* Right Live Subscription Topology Console Card */}
+        <div className="min-w-0 w-full">{asideSlot}</div>
       </div>
     </div>
   );

@@ -73,9 +73,11 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       expect(document.querySelector("header nav")).toBeInTheDocument();
       expect(document.querySelector("footer")).toBeInTheDocument();
 
-      // Flagship hero stage
+      // Flagship hero stage & 3D Globe
       const heroStage = document.querySelector("[data-hero-stage]") as HTMLElement;
       expect(heroStage).toBeInTheDocument();
+      expect(heroStage.querySelector("[data-clash-globe]")).toBeInTheDocument();
+      expect(within(heroStage).getByText("全球节点拓扑地球")).toBeInTheDocument();
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
         /私有节点矩阵.*逐字节同步交付/
       );
@@ -101,13 +103,13 @@ describe("1. All 10 Pages Render Cleanly & Interactive Flows", () => {
       await user.click(docsCta);
       expect(assignSpy).toHaveBeenCalledWith("/docs");
 
-      // Region matrix, Interactive Clash Globe & client ecosystem
+      // Region matrix, live topology overview & client ecosystem
       const regionsSection = document.getElementById("regions") as HTMLElement;
       expect(regionsSection).toBeInTheDocument();
       expect(within(regionsSection).getByText("覆盖地区与节点分布矩阵")).toBeInTheDocument();
-      expect(within(regionsSection).getByText("全球节点拓扑地球")).toBeInTheDocument();
+      expect(within(regionsSection).getByText("实时订阅拓扑概览")).toBeInTheDocument();
       expect(regionsSection.querySelector("[data-globe-section]")).toBeInTheDocument();
-      expect(regionsSection.querySelector("[data-clash-globe]")).toBeInTheDocument();
+      expect(regionsSection.querySelector("[data-clash-globe]")).not.toBeInTheDocument();
       expect(within(regionsSection).getAllByText("香港").length).toBeGreaterThanOrEqual(1);
       expect(within(regionsSection).getAllByText("日本").length).toBeGreaterThanOrEqual(1);
       expect(within(regionsSection).getAllByText("新加坡").length).toBeGreaterThanOrEqual(1);
@@ -1566,7 +1568,8 @@ describe("2. Global Chrome & Controls", () => {
     expect(heroBackdrop).toBeInTheDocument();
     expect(document.querySelectorAll('[data-site-backdrop].mc-backdrop')).toHaveLength(1);
     expect(heroBackdrop.querySelectorAll("canvas")).toHaveLength(2);
-    expect(document.querySelector("[data-hero-stage]")?.querySelectorAll("canvas")).toHaveLength(0);
+    expect(document.querySelector("[data-hero-stage]")?.querySelectorAll(".mc-backdrop canvas")).toHaveLength(0);
+    expect(document.querySelector("[data-hero-stage]")?.querySelectorAll("[data-clash-globe] canvas")).toHaveLength(1);
     rLanding.unmount();
 
     const rLogin = render(

@@ -1,7 +1,12 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { PublicShell } from "../layout/PublicShell";
 import { ClashGlobeSection } from "../components/globe/ClashGlobeSection";
-import { resolveClashGeo } from "../components/globe/clashGeo";
+import { ClashNodeGlobe, type GlobeFocusTarget } from "../components/globe/ClashNodeGlobe";
+import {
+  partitionLandingRegions,
+  resolveClashGeo,
+  type ClashFocusZone,
+} from "../components/globe/clashGeo";
 import { LiquidGlass } from "../components/awesome-ui/LiquidGlass";
 import { StatsBand } from "../components/awesome-ui/StatsBand";
 import { AnimatedCounter } from "../components/awesome-ui/AnimatedCounter";
@@ -28,10 +33,81 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
   const regionCount = data.regions.length;
   const clientCount = data.clients.length;
   const totalNodes = Math.max(data.nodeCount, 0);
-  const [selectedRegion, setSelectedRegion] = useState<string | null>(() => {
-    const firstMapped = data.regions.find((item) => resolveClashGeo(item.region, item.flag) !== null);
-    return firstMapped?.region ?? null;
-  });
+
+  const partitioned = useMemo(
+    () => partitionLandingRegions(data.regions, data.nodeCount),
+    [data.regions, data.nodeCount]
+  );
+
+  const [focusZone, setFocusZone] = useState<ClashFocusZone>("all");
+  const [hoveredRegion, setHoveredRegion] = useState<string | null>(null);
+  const [showArcs, setShowArcs] = useState(true);
+  const [focusTarget, setFocusTarget] = useState<GlobeFocusTarget | null>(null);
+  const [selectedRegion, setSelectedRegion] = useState<string | null>(
+    () => partitioned.mapped[0]?.region ?? null
+  );
+
+  const filteredRegions = useMemo(
+    () =>
+      focusZone === "all"
+        ? partitioned.mapped
+        : partitioned.mapped.filter((item) => item.meta.zone === focusZone),
+    [focusZone, partitioned.mapped]
+  );
+
+  const activeRegion = useMemo(() => {
+    if (selectedRegion) {
+      const matched = partitioned.mapped.find((r) => r.region === selectedRegion);
+      if (matched) return matched;
+    }
+    return filteredRegions[0] ?? partitioned.mapped[0] ?? null;
+  }, [filteredRegions, partitioned.mapped, selectedRegion]);
+
+  useEffect(() => {
+    if (!selectedRegion) return;
+    const matched = partitioned.mapped.find((r) => r.region === selectedRegion);
+    if (!matched) return;
+    setFocusTarget((prev) => ({
+      lon: matched.meta.lon,
+      lat: matched.meta.lat,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }, [partitioned.mapped, selectedRegion]);
+
+  const handleZoneChange = (nextZone: ClashFocusZone) => {
+    setFocusZone(nextZone);
+    const presetCoords =
+      nextZone === "apac"
+        ? { lon: 118, lat: 20 }
+        : nextZone === "eu-us"
+          ? { lon: -42, lat: 36 }
+          : { lon: 112, lat: 20 };
+    setFocusTarget((prev) => ({
+      ...presetCoords,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  };
+
+  const handleRegionPick = (region: string) => {
+    setSelectedRegion(region);
+    const matched = partitioned.mapped.find((r) => r.region === region);
+    if (matched) {
+      setFocusTarget((prev) => ({
+        lon: matched.meta.lon,
+        lat: matched.meta.lat,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+    }
+  };
+
+  const handleResetView = () => {
+    setFocusZone("all");
+    setFocusTarget((prev) => ({
+      lon: 112,
+      lat: 20,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  };
 
   const onboardingSteps: StepperStep[] = [
     {
@@ -112,6 +188,111 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
     navigateTo("/dashboard");
   };
 
+  const liveOverviewCard = (
+    <LiquidGlass
+      variant="card"
+      intensity="thick"
+      interactive
+      enableTilt
+      maxTilt={4}
+      glareOpacity={0.28}
+      className="!rounded-2xl !border-[var(--line-2)] !bg-[var(--surface)]/62 dark:!bg-stone-950/50 !p-5 sm:!p-6 !text-[var(--ink)] !shadow-2xl"
+    >
+      <div className="select-text space-y-5">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 rounded-full bg-amber-500 shadow-sm dark:bg-amber-400"
+            />
+            <span className="text-xs font-semibold tracking-wide text-[var(--ink)]">
+              实时订阅拓扑概览
+            </span>
+          </div>
+          <span className="rounded-full border border-amber-600/30 bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200">
+            {authed
+              ? data.role === "admin"
+                ? "管理员会话"
+                : "已认证成员"
+              : "受邀访问模式"}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5">
+          <div className="rounded-xl border border-[var(--line)] bg-[var(--paper)]/70 p-3">
+            <p className="text-[11px] text-[var(--ink-3)]">共享节点</p>
+            <p className="tabular mt-1 text-xl font-bold text-[var(--accent)]">
+              {data.nodeCount}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--line)] bg-[var(--paper)]/70 p-3">
+            <p className="text-[11px] text-[var(--ink-3)]">覆盖地区</p>
+            <p className="tabular mt-1 text-xl font-bold text-[var(--ink)]">
+              {regionCount}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--line)] bg-[var(--paper)]/70 p-3">
+            <p className="text-[11px] text-[var(--ink-3)]">输出格式</p>
+            <p className="tabular mt-1 text-xl font-bold text-[var(--ink)]">
+              {data.formatCount}
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--ink-3)]">
+            <span>区域节点分布</span>
+            <span>实时同步自订阅池</span>
+          </div>
+          {regionCount > 0 ? (
+            <div className="grid grid-cols-2 gap-2">
+              {data.regions.slice(0, 6).map((item) => (
+                <div
+                  key={item.region}
+                  className="flex items-center justify-between rounded-lg border border-[var(--line)] bg-[var(--paper)]/65 px-2.5 py-1.5 text-xs"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 truncate text-[var(--ink)]">
+                    <UiIcon name="globe" size={12} className="shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span className="truncate">{item.region}</span>
+                  </span>
+                  <span className="tabular ml-2 shrink-0 font-mono-code text-[11px] text-[var(--accent)]">
+                    {item.count}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-lg border border-[var(--line)] bg-[var(--paper)]/65 px-3 py-2 text-xs text-[var(--ink-3)]">
+              暂无已发布区域节点
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2 border-t border-[var(--line)] pt-3.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-[var(--ink-3)]">?fmt= 协议导出：</span>
+            {SUPPORTED_FORMATS.map((fmt) => (
+              <span
+                key={fmt}
+                className="font-mono-code rounded-md border border-[var(--line)] bg-[var(--paper)]/65 px-1.5 py-0.5 text-[10px] text-[var(--ink-2)]"
+              >
+                {fmt}
+              </span>
+            ))}
+          </div>
+          <p className="flex items-center gap-1.5 text-[11px] text-[var(--ink-3)]">
+            <UiIcon name="shield" size={12} className="shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              {authed
+                ? "当前会话已通过受邀鉴权，可前往控制台管理订阅与设备导入。"
+                : "订阅令牌与客户端下载仅对已登录受邀用户开放。"}
+            </span>
+          </p>
+        </div>
+      </div>
+    </LiquidGlass>
+  );
+
   return (
     <PublicShell role={data.role} logoutCsrf={data.logoutCsrf} activeHref="/">
       <div className="space-y-12 sm:space-y-14">
@@ -134,7 +315,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
             className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-px bg-gradient-to-r from-transparent via-amber-500/55 to-transparent"
           />
 
-          <div className="relative z-10 grid grid-cols-1 items-center gap-8 px-6 py-10 sm:px-10 sm:py-14 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-10 lg:px-12 lg:py-16">
+          <div className="relative z-10 grid grid-cols-1 items-center gap-8 px-6 py-10 sm:px-10 sm:py-14 lg:grid-cols-[minmax(0,1.02fr)_minmax(340px,0.98fr)] lg:gap-10 lg:px-12 lg:py-16">
             {/* Left Editorial Column */}
             <div className="select-text">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-600/30 bg-amber-500/12 px-3 py-1 text-[11px] font-semibold tracking-wide text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200">
@@ -210,110 +391,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
               </ul>
             </div>
 
-            {/* Right Refractive Live Topology Console Card (100% real bootstrap data) */}
-            <div className="w-full">
-              <LiquidGlass
-                variant="card"
-                intensity="thick"
-                interactive
-                enableTilt
-                maxTilt={4}
-                glareOpacity={0.28}
-                className="!rounded-2xl !border-[var(--line-2)] !bg-[var(--surface)]/62 dark:!bg-stone-950/50 !p-5 sm:!p-6 !text-[var(--ink)] !shadow-2xl"
-              >
-                <div className="select-text space-y-5">
-                  <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] pb-3.5">
-                    <div className="flex items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="h-2 w-2 rounded-full bg-amber-500 shadow-sm dark:bg-amber-400"
-                      />
-                      <span className="text-xs font-semibold tracking-wide text-[var(--ink)]">
-                        实时订阅拓扑概览
-                      </span>
-                    </div>
-                    <span className="rounded-full border border-amber-600/30 bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200">
-                      {authed
-                        ? data.role === "admin"
-                          ? "管理员会话"
-                          : "已认证成员"
-                        : "受邀访问模式"}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2.5">
-                    <div className="rounded-xl border border-[var(--line)] bg-[var(--paper)]/70 p-3">
-                      <p className="text-[11px] text-[var(--ink-3)]">共享节点</p>
-                      <p className="tabular mt-1 text-xl font-bold text-[var(--accent)]">
-                        {data.nodeCount}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--line)] bg-[var(--paper)]/70 p-3">
-                      <p className="text-[11px] text-[var(--ink-3)]">覆盖地区</p>
-                      <p className="tabular mt-1 text-xl font-bold text-[var(--ink)]">
-                        {regionCount}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--line)] bg-[var(--paper)]/70 p-3">
-                      <p className="text-[11px] text-[var(--ink-3)]">输出格式</p>
-                      <p className="tabular mt-1 text-xl font-bold text-[var(--ink)]">
-                        {data.formatCount}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--ink-3)]">
-                      <span>区域节点分布</span>
-                      <span>实时同步自订阅池</span>
-                    </div>
-                    {regionCount > 0 ? (
-                      <div className="grid grid-cols-2 gap-2">
-                        {data.regions.slice(0, 6).map((item) => (
-                          <div
-                            key={item.region}
-                            className="flex items-center justify-between rounded-lg border border-[var(--line)] bg-[var(--paper)]/65 px-2.5 py-1.5 text-xs"
-                          >
-                            <span className="flex min-w-0 items-center gap-1.5 truncate text-[var(--ink)]">
-                              <UiIcon name="globe" size={12} className="shrink-0 text-amber-600 dark:text-amber-400" />
-                              <span className="truncate">{item.region}</span>
-                            </span>
-                            <span className="tabular ml-2 shrink-0 font-mono-code text-[11px] text-[var(--accent)]">
-                              {item.count}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="rounded-lg border border-[var(--line)] bg-[var(--paper)]/65 px-3 py-2 text-xs text-[var(--ink-3)]">
-                        暂无已发布区域节点
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="space-y-2 border-t border-[var(--line)] pt-3.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] text-[var(--ink-3)]">?fmt= 协议导出：</span>
-                      {SUPPORTED_FORMATS.map((fmt) => (
-                        <span
-                          key={fmt}
-                          className="font-mono-code rounded-md border border-[var(--line)] bg-[var(--paper)]/65 px-1.5 py-0.5 text-[10px] text-[var(--ink-2)]"
-                        >
-                          {fmt}
-                        </span>
-                      ))}
-                    </div>
-                    <p className="flex items-center gap-1.5 text-[11px] text-[var(--ink-3)]">
-                      <UiIcon name="shield" size={12} className="shrink-0 text-amber-600 dark:text-amber-400" />
-                      <span>
-                        {authed
-                          ? "当前会话已通过受邀鉴权，可前往控制台管理订阅与设备导入。"
-                          : "订阅令牌与客户端下载仅对已登录受邀用户开放。"}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-              </LiquidGlass>
+            {/* Right Interactive 3D Dot-Matrix Globe Showcase */}
+            <div className="flex w-full flex-col items-center justify-center">
+              <div className="mb-2 flex flex-wrap items-center justify-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-600/30 bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200">
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400"
+                  />
+                  <span>全球节点拓扑地球</span>
+                </span>
+                {activeRegion && (
+                  <span className="tabular font-mono-code rounded-full border border-[var(--line)] bg-[var(--surface)]/75 px-2.5 py-0.5 text-[11px] font-medium text-[var(--ink-2)] mc-glass">
+                    {activeRegion.meta.code} {activeRegion.region} · {activeRegion.count} 节点
+                  </span>
+                )}
+              </div>
+              <ClashNodeGlobe
+                mappedRegions={partitioned.mapped}
+                selectedRegion={activeRegion?.region ?? null}
+                hoveredRegion={hoveredRegion}
+                focusTarget={focusTarget}
+                showArcs={showArcs}
+                onSelect={handleRegionPick}
+                onHover={setHoveredRegion}
+                onToggleArcs={() => setShowArcs((prev) => !prev)}
+                onResetView={handleResetView}
+              />
             </div>
           </div>
         </section>
@@ -377,11 +481,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ data }) => {
           </div>
 
           <ClashGlobeSection
-            regions={data.regions}
+            partitioned={partitioned}
             totalNodes={data.nodeCount}
             authed={authed}
-            selectedRegion={selectedRegion}
-            onSelectRegion={(region) => setSelectedRegion(region)}
+            focusZone={focusZone}
+            activeRegion={activeRegion}
+            onZoneChange={handleZoneChange}
+            onSelectRegion={handleRegionPick}
+            asideSlot={liveOverviewCard}
           />
 
           {regionCount > 0 ? (
