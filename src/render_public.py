@@ -53,6 +53,7 @@ from render_rules import (  # noqa: F401 - re-exported for callers/tests
     sanitize_node,
     select_nodes,
     select_nodes_full,
+    subscriber_unreachable,
     with_server_direct_rules,
 )
 

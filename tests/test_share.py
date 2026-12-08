@@ -3847,10 +3847,11 @@ class SubscriberRelayRenderTests(unittest.TestCase):
         self.src.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding='utf-8')
         return self._render(credentials or {'MANGO-RELAY': {'uuid': 'RELAY-UUID-ALICE'}})
 
-    def test_gradient_group_keeps_public_members_and_sheds_mesh_clones(self):
-        # 2026-11-27 REV 18: per-host hidden fallback gradients (public ->
-        # EasyTier mesh clone). Subscribers cannot reach the mesh clone, so
-        # it is pruned while the gradient survives on its public members.
+    def test_gradient_group_keeps_public_members_and_relays_mesh_clones(self):
+        # 2026-12-09: per-host hidden fallback gradients (public -> EasyTier
+        # mesh clone). Mesh-only clones are now chained through the public
+        # relay hop, so the gradient keeps both members instead of shedding
+        # the clone.
         grad = '[自建] 🇺🇸googlevps-梯度'
         meta, doc = self._render_with(
             [node('[自建] 🇺🇸AnyTLS-googlevps·mesh', ntype='anytls', server='10.0.0.4',
@@ -3860,27 +3861,34 @@ class SubscriberRelayRenderTests(unittest.TestCase):
               'proxies': ['[自建] 🇺🇸AnyTLS-googlevps', '[自建] 🇺🇸AnyTLS-googlevps·mesh']}],
             ['AUTO', grad])
         groups = {g['name']: g for g in doc['proxy-groups']}
-        self.assertEqual(groups[grad]['proxies'], ['[自建] 🇺🇸AnyTLS-googlevps'])
+        self.assertEqual(groups[grad]['proxies'],
+                         ['[自建] 🇺🇸AnyTLS-googlevps', '[自建] 🇺🇸AnyTLS-googlevps·mesh'])
         self.assertTrue(groups[grad]['hidden'])
         self.assertIn(grad, groups['PROXY']['proxies'])
-        self.assertNotIn('[自建] 🇺🇸AnyTLS-googlevps·mesh', {p['name'] for p in doc['proxies']})
+        by_name = {p['name']: p for p in doc['proxies']}
+        clone = by_name['[自建] 🇺🇸AnyTLS-googlevps·mesh']
+        self.assertEqual(clone['dialer-proxy'], 'mango-relay')
+        self.assertNotIn('dialer-proxy', by_name['[自建] 🇺🇸AnyTLS-googlevps'])
 
     def test_dropped_mesh_only_group_is_pruned_from_other_groups(self):
-        # A fallback gradient whose members are all mesh-only collapses to
+        # A fallback gradient whose members are all dropped collapses to
         # DIRECT and is removed; no group may keep a dangling reference to
         # it (the pre-fix render left PROXY pointing at a missing group),
         # and a select group emptied by the removal falls back to DIRECT.
+        # 2026-12-09: mesh-server nodes are relayed, so the still-dropped
+        # loopback hop is the member that empties the gradient.
         grad = '[自建] 🇯🇵AWS-东京-梯度'
         meta, doc = self._render_with(
             [],
             [{'name': grad, 'type': 'fallback', 'hidden': True,
               'url': 'http://www.gstatic.com/generate_204', 'interval': 120,
-              'proxies': ['[自建] 🇯🇵VLESS-AWS-Tokyo-Reality']},
+              'proxies': ['[自建] EasyTier-mesh-socks']},
              {'name': '🎯东京', 'type': 'select', 'proxies': [grad]}],
             ['AUTO', grad, '🎯东京'])
         names = {g['name'] for g in doc['proxy-groups']}
         self.assertNotIn(grad, names)
-        self.assertNotIn('mesh-relay-pool', names)
+        # the legacy pool group is not special-cased: it survives on its
+        # remaining (now relayed) members and must never dangle
         builtin = {'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE', 'GLOBAL'}
         nodes = {p['name'] for p in doc['proxies']}
         for g in doc['proxy-groups']:
@@ -3919,19 +3927,27 @@ class SubscriberRelayRenderTests(unittest.TestCase):
         # every external node chains through the pool group (not a bare node)
         for name in ('[tomorin] [anytls]JP Osaka Oracle', '[share] US-Vmess1', '新加坡_BGP_B'):
             self.assertEqual(by_name[name]['dialer-proxy'], 'mango-relay-pool', name)
-        # self-built public node stays direct; mesh-only entries are dropped
+        # self-built public node stays direct; the loopback hop itself is still
+        # dropped, mesh-server nodes (incl. their loopback dialer) now ride the
+        # public relay hop
         self.assertNotIn('dialer-proxy', by_name['[自建] 🇺🇸AnyTLS-googlevps'])
-        for gone in ('[自建] EasyTier-mesh-socks', '[自建] 🇯🇵VLESS-AWS-Tokyo-Reality',
-                     '[自建] 🇺🇸VLESS-AWS-Oregon-Reality'):
-            self.assertNotIn(gone, by_name, gone)
-        # PIGEONW dials through mesh-only Oregon -> also dropped
-        self.assertNotIn('[自建] 🇺🇸PIGEONW-家宽-01', by_name)
+        self.assertNotIn('mango-relay', by_name['[自建] 🇺🇸AnyTLS-googlevps'])
+        self.assertNotIn('[自建] EasyTier-mesh-socks', by_name)
+        # 2026-12-09: mesh-only self-built nodes are relayed instead of dropped
+        for name in ('[自建] 🇯🇵VLESS-AWS-Tokyo-Reality',
+                     '[自建] 🇺🇸VLESS-AWS-Oregon-Reality',
+                     '[自建] 🇺🇸PIGEONW-家宽-01'):
+            self.assertEqual(by_name[name]['dialer-proxy'], 'mango-relay', name)
         # groups pruned: no DIRECT-only protocol fallback, relay reachable
         names = {g['name']: g['proxies'] for g in doc['proxy-groups']}
-        self.assertNotIn('mesh-relay-pool', names)
+        # 2026-12-09: mesh members are relayed now, so the legacy pool group
+        # survives on them; it may only reference nodes that exist.
+        surviving = {p['name'] for p in doc['proxies']}
+        for member in names.get('mesh-relay-pool') or []:
+            self.assertIn(member, surviving)
         self.assertIn('mango-relay-pool', names['PROXY'])
         self.assertEqual(meta['relay_added'], True)
-        self.assertEqual(meta['relay_dropped'], 4)
+        self.assertEqual(meta['relay_dropped'], 1)
 
     def test_relay_pool_only_in_match_group_not_curated_groups(self):
         # 2026-11-27: owner-curated business groups must fail over only
@@ -4071,6 +4087,20 @@ class SubscriberRelayRenderTests(unittest.TestCase):
         self.assertIn('[自建] 🇺🇸VLESS-AWS-Oregon-Reality', got)  # mesh IP server
         self.assertIn('[自建] 🇺🇸PIGEONW-家宽-01', got)      # dials mesh IP
         self.assertNotIn('[自建] 🇺🇸AnyTLS-googlevps', got)  # public, stays
+
+    def test_subscriber_unreachable_skips_relay_rescued_nodes(self):
+        # the UI/pool-facing set must match what the render actually drops:
+        # mesh-only self-built nodes survive by chaining through the relay
+        got = self.rp.subscriber_unreachable(self.doc['proxies'], relay=True)
+        self.assertNotIn('[自建] 🇺🇸VLESS-AWS-Oregon-Reality', got)
+        self.assertNotIn('[自建] 🇯🇵VLESS-AWS-Tokyo-Reality', got)
+        self.assertNotIn('[自建] 🇺🇸PIGEONW-家宽-01', got)
+        self.assertIn('[自建] EasyTier-mesh-socks', got)      # loopback: not relayable
+        self.assertNotIn('[自建] 🇺🇸AnyTLS-googlevps', got)
+        # without relay provisioning nothing is rescued
+        raw = self.rp.subscriber_unreachable(self.doc['proxies'], relay=False)
+        self.assertIn('[自建] 🇺🇸PIGEONW-家宽-01', raw)
+        self.assertIn('[自建] 🇺🇸VLESS-AWS-Oregon-Reality', raw)
 
 
 if __name__ == '__main__':

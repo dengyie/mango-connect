@@ -199,7 +199,8 @@ def filter_pool_candidates(
     if render_public.SUBSCRIBER_RELAY:
         try:
             doc = const.yaml_load(source.read_text(encoding='utf-8')) or {}
-            unreachable = render_public._unreachable_for_subscribers(doc.get('proxies') or [])
+            unreachable = render_public.subscriber_unreachable(
+                doc.get('proxies') or [], relay=True)
         except Exception:
             pass
     kept: List[str] = []

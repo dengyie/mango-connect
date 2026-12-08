@@ -271,7 +271,8 @@ class ShareState:
             if render_public.SUBSCRIBER_RELAY:
                 try:
                     doc = const.yaml_load(self.paths['source'].read_text(encoding='utf-8')) or {}
-                    hidden.update(render_public._unreachable_for_subscribers(doc.get('proxies') or []))
+                    hidden.update(render_public.subscriber_unreachable(
+                        doc.get('proxies') or [], relay=True))
                 except Exception:
                     pass
         info = {n['name']: n for n in export_list}

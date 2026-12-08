@@ -292,6 +292,19 @@ def _is_private_server(server: str) -> bool:
         return False
 
 
+def _is_mesh_private(server: str) -> bool:
+    """Private IP that a relay hop can reach (mesh/RFC1918), loopback excluded:
+    dialing 127.0.0.1 through the relay would hit the relay host itself."""
+    host = str(server or '').strip().strip('[]')
+    if not host:
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private and not ip.is_loopback
+
+
 def _strip_prefix(name: str) -> str:
     return name[len(NODE_PREFIX):] if name.startswith(NODE_PREFIX) else name
 
@@ -325,9 +338,50 @@ def _unreachable_for_subscribers(proxies: List[Dict[str, Any]]) -> set:
     return bad
 
 
+# Self-built pools whose server (or dialer chain) lives on the mesh: a remote
+# subscriber cannot dial 10.144.144.0/24 directly, but the public relay hop
+# terminates inside the mesh, so these stay usable chained through it instead
+# of being dropped from the subscription.
+RELAYABLE_PREFIXES = ('[自建]', '[ip-pool]')
+
+
+def _relayable_mesh_node(name: str, p: Dict[str, Any],
+                         by_name: Dict[str, Dict[str, Any]]) -> bool:
+    """True when the node is ours and only the mesh stands between it and a
+    remote subscriber (own server, or its direct dialer, is mesh-private)."""
+    if not _strip_prefix(name).startswith(RELAYABLE_PREFIXES):
+        return False
+    if _is_mesh_private(str(p.get('server') or '')):
+        return True
+    dialer = by_name.get(str(p.get('dialer-proxy') or ''))
+    return bool(dialer) and _is_mesh_private(str(dialer.get('server') or ''))
+
+
+def subscriber_unreachable(proxies: List[Dict[str, Any]], *,
+                           relay: bool = True) -> set:
+    """Names a subscriber render actually drops (as opposed to the raw
+    private/mesh-chain set, which includes relay-rescued self-built nodes)."""
+    unreachable = _unreachable_for_subscribers(proxies)
+    if not relay or not unreachable:
+        return unreachable
+    by_name = {str(p.get('name') or ''): p for p in proxies if isinstance(p, dict)}
+    return {
+        name for name in unreachable
+        if not _relayable_mesh_node(name, by_name.get(name) or {}, by_name)
+    }
+
+
 def apply_subscriber_relay(picked: List[Dict[str, Any]], *, relay: bool = True) -> int:
-    """Rewrite picked nodes in place for the subscriber tier."""
+    """Rewrite picked nodes in place for the subscriber tier.
+
+    Mesh-only self-built nodes ([自建]/[ip-pool]) are chained through the
+    public relay hop (not the mesh twin, which off-mesh clients cannot dial)
+    when the subscriber has relay credentials; they are only dropped when no
+    relay was provisioned. Everything else unreachable from outside
+    (loopback chains, private third-party hosts) is still dropped.
+    """
     unreachable = _unreachable_for_subscribers(picked)
+    by_name = {str(p.get('name') or ''): p for p in picked if isinstance(p, dict)}
     dropped = 0
     keep: List[Dict[str, Any]] = []
     for p in picked:
@@ -336,6 +390,10 @@ def apply_subscriber_relay(picked: List[Dict[str, Any]], *, relay: bool = True) 
             keep.append(p)
             continue
         if name in unreachable:
+            if relay and _relayable_mesh_node(name, p, by_name):
+                p['dialer-proxy'] = SUBSCRIBER_RELAY_GROUP
+                keep.append(p)
+                continue
             dropped += 1
             continue
         if _strip_prefix(name).startswith('[自建]'):
