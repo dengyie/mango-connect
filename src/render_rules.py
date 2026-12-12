@@ -293,8 +293,9 @@ def _is_private_server(server: str) -> bool:
 
 
 def _is_mesh_private(server: str) -> bool:
-    """Private IP that a relay hop can reach (mesh/RFC1918), loopback excluded:
-    dialing 127.0.0.1 through the relay would hit the relay host itself."""
+    """Private IP that a relay hop can reach (mesh/RFC1918), excluding
+    loopback, unspecified (0.0.0.0/::), link-local (169.254.0.0/16, fe80::/10),
+    multicast, and reserved ranges."""
     host = str(server or '').strip().strip('[]')
     if not host:
         return False
@@ -302,7 +303,14 @@ def _is_mesh_private(server: str) -> bool:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return False
-    return ip.is_private and not ip.is_loopback
+    return (
+        ip.is_private
+        and not ip.is_loopback
+        and not ip.is_unspecified
+        and not ip.is_link_local
+        and not ip.is_multicast
+        and not ip.is_reserved
+    )
 
 
 def _strip_prefix(name: str) -> str:
@@ -348,13 +356,28 @@ RELAYABLE_PREFIXES = ('[自建]', '[ip-pool]')
 def _relayable_mesh_node(name: str, p: Dict[str, Any],
                          by_name: Dict[str, Dict[str, Any]]) -> bool:
     """True when the node is ours and only the mesh stands between it and a
-    remote subscriber (own server, or its direct dialer, is mesh-private)."""
+    remote subscriber (own server or first private hop along dialer-proxy is
+    mesh-private; local loopback/link-local/unspecified targets are rejected)."""
     if not _strip_prefix(name).startswith(RELAYABLE_PREFIXES):
         return False
-    if _is_mesh_private(str(p.get('server') or '')):
-        return True
-    dialer = by_name.get(str(p.get('dialer-proxy') or ''))
-    return bool(dialer) and _is_mesh_private(str(dialer.get('server') or ''))
+    own_server = str(p.get('server') or '')
+    if _is_private_server(own_server):
+        return _is_mesh_private(own_server)
+    seen: set = set()
+    cur = p
+    while cur is not None:
+        d = str(cur.get('dialer-proxy') or '')
+        if not d or d in seen:
+            return False
+        seen.add(d)
+        nxt = by_name.get(d)
+        if nxt is None:
+            return False
+        nxt_server = str(nxt.get('server') or '')
+        if _is_private_server(nxt_server):
+            return _is_mesh_private(nxt_server)
+        cur = nxt
+    return False
 
 
 def subscriber_unreachable(proxies: List[Dict[str, Any]], *,

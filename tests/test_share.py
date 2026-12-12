@@ -4102,6 +4102,98 @@ class SubscriberRelayRenderTests(unittest.TestCase):
         self.assertIn('[自建] 🇺🇸PIGEONW-家宽-01', raw)
         self.assertIn('[自建] 🇺🇸VLESS-AWS-Oregon-Reality', raw)
 
+    def test_is_mesh_private_blocks_unspecified_link_local_and_loopback(self):
+        fn = self.rp._rules._is_mesh_private
+        for bad in ('127.0.0.1', '::1', '0.0.0.0', '::', '169.254.169.254', 'fe80::1', 'localhost', ''):
+            self.assertFalse(fn(bad), bad)
+        for ok in ('10.144.144.3', '172.16.0.1', '192.168.1.1'):
+            self.assertTrue(fn(ok), ok)
+
+    def test_loopback_unspecified_and_imds_targets_never_bypass_via_mesh_dialer(self):
+        # A [自建]/[ip-pool] node whose own server is loopback, 0.0.0.0, or
+        # link-local IMDS (even if it points dialer-proxy at a mesh node) must
+        # still be dropped, never chained through mango-relay.
+        extra = [
+            node('[自建] local-with-mesh-dialer', ntype='http', server='127.0.0.1', port=9090,
+                 **{'dialer-proxy': '[自建] 🇺🇸VLESS-AWS-Oregon-Reality'}),
+            node('[自建] unspec-self', ntype='http', server='0.0.0.0', port=8080),
+            node('[ip-pool] imds-self', ntype='http', server='169.254.169.254', port=80),
+        ]
+        meta, doc = self._render_with(extra, [], ['AUTO'])
+        by_name = {p['name']: p for p in doc['proxies']}
+        for bad in ('[自建] local-with-mesh-dialer', '[自建] unspec-self', '[ip-pool] imds-self'):
+            self.assertNotIn(bad, by_name, bad)
+
+    def test_ip_pool_and_multihop_mesh_chains_relay_while_multihop_loopback_drops(self):
+        extra = [
+            node('[ip-pool] direct-mesh-node', ntype='http', server='10.144.144.88', port=1080),
+            node('[自建] mid-public-hop', uuid='mid-uuid', server='mid.example.com'),
+            node('[ip-pool] two-hop-mesh', ntype='http', server='pool.example.com',
+                 **{'dialer-proxy': '[自建] mid-public-hop-to-mesh'}),
+            node('[自建] mid-public-hop-to-mesh', uuid='mid2-uuid', server='mid2.example.com',
+                 **{'dialer-proxy': '[自建] 🇺🇸VLESS-AWS-Oregon-Reality'}),
+            node('[自建] two-hop-loopback', ntype='http', server='edge.example.com',
+                 **{'dialer-proxy': '[自建] mid-public-hop-to-loopback'}),
+            node('[自建] mid-public-hop-to-loopback', uuid='mid3-uuid', server='mid3.example.com',
+                 **{'dialer-proxy': '[自建] EasyTier-mesh-socks'}),
+        ]
+        meta, doc = self._render_with(extra, [], ['AUTO'])
+        by_name = {p['name']: p for p in doc['proxies']}
+        for rescued in ('[ip-pool] direct-mesh-node', '[ip-pool] two-hop-mesh'):
+            self.assertIn(rescued, by_name, rescued)
+            self.assertEqual(by_name[rescued]['dialer-proxy'], 'mango-relay', rescued)
+        self.assertNotIn('[自建] two-hop-loopback', by_name)
+
+    def test_filter_pool_candidates_and_gateway_nodes_respect_relay_flag(self):
+        import gateway_probe as gp
+        import node_pool
+        import share_state as ss
+
+        # Add [self-loopback-with-mesh-dialer] and [ip-pool] mesh node into source
+        import yaml
+        doc = dict(self.doc)
+        doc['proxies'] = list(self.doc['proxies']) + [
+            node('[自建] local-with-mesh-dialer', ntype='http', server='127.0.0.1', port=9090,
+                 **{'dialer-proxy': '[自建] 🇺🇸VLESS-AWS-Oregon-Reality'}),
+            node('[ip-pool] direct-mesh-node', ntype='http', server='10.144.144.88', port=1080),
+        ]
+        self.src.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding='utf-8')
+        export_list = [{'name': p['name'], 'type': p.get('type', '')} for p in doc['proxies']]
+        kept = gp.filter_pool_candidates(self.src, export_list, managed=set())
+        self.assertIn('[自建] 🇺🇸PIGEONW-家宽-01', kept)
+        self.assertIn('[ip-pool] direct-mesh-node', kept)
+        self.assertNotIn('[自建] local-with-mesh-dialer', kept)
+        self.assertNotIn('[自建] EasyTier-mesh-socks', kept)
+
+        paths = {
+            'source': self.src,
+            'exclude': self.ex,
+            'share_nodes': self.wl,
+            'pool': self.root / 'pool.json',
+            'pool_dead': self.root / 'pool-dead.json',
+        }
+        pool = node_pool.NodePool(paths['pool'], paths['pool_dead'])
+        all_names = [p['name'] for p in doc['proxies']]
+        pool.sync(all_names, set(all_names), now=100.0)
+        pool.run_round(lambda *_: (node_pool.OK, 50), now=100.0, limit=100, workers=1)
+        state = ss.ShareState.__new__(ss.ShareState)
+        state.paths = paths
+        state.pool = pool
+        rows_relay, _ = state.gateway_nodes(include_owner_only=False, relay=True)
+        names_relay = {r['name'] for r in rows_relay}
+        self.assertIn('[自建] 🇺🇸PIGEONW-家宽-01', names_relay)
+        self.assertNotIn('[自建] local-with-mesh-dialer', names_relay)
+        rows_no_relay, _ = state.gateway_nodes(include_owner_only=False, relay=False)
+        names_no_relay = {r['name'] for r in rows_no_relay}
+        self.assertNotIn('[自建] 🇺🇸PIGEONW-家宽-01', names_no_relay)
+        self.assertNotIn('[ip-pool] direct-mesh-node', names_no_relay)
+        self.assertIn('[自建] 🇺🇸AnyTLS-googlevps', names_no_relay)
+
+        from web.member import _user_has_relay
+        self.assertTrue(_user_has_relay({'credentials': {'MANGO-RELAY': {'uuid': 'u'}}}))
+        self.assertFalse(_user_has_relay({'credentials': {}}))
+        self.assertFalse(_user_has_relay({}))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

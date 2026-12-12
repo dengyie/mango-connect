@@ -10,11 +10,17 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import clients
 import node_pool
+import render_public
 import tokens as token_store
 import usage_stats
 import users
 
 from .base import _html_security_headers
+
+
+def _user_has_relay(user: dict) -> bool:
+    creds = user.get('credentials') or {}
+    return bool((creds.get(render_public.SUBSCRIBER_RELAY_CRED_KEY) or {}).get('uuid'))
 
 
 class MemberRoutesMixin:
@@ -119,7 +125,8 @@ class MemberRoutesMixin:
         tok, setc = self._csrf_pair()
         state = self._ctx.state
         is_admin = user.get('role') == 'admin'
-        nodes, err = state.gateway_nodes(include_owner_only=is_admin)
+        nodes, err = state.gateway_nodes(
+            include_owner_only=is_admin, relay=_user_has_relay(user))
         meta = state.read_meta()
         html_body = self._ctx.pages.nodes_page(
             nodes, err, active='nodes',
@@ -135,7 +142,8 @@ class MemberRoutesMixin:
             return
         state = self._ctx.state
         is_admin = user.get('role') == 'admin'
-        nodes, err = state.gateway_nodes(include_owner_only=is_admin)
+        nodes, err = state.gateway_nodes(
+            include_owner_only=is_admin, relay=_user_has_relay(user))
         if not nodes and err:
             self._send(503, json.dumps({'error': err}).encode())
             return

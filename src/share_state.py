@@ -240,7 +240,7 @@ class ShareState:
                     f'{user.get("username")}: {e!r}\n')
         return body_path, stale
 
-    def gateway_nodes(self, *, include_owner_only: bool = True) -> tuple:
+    def gateway_nodes(self, *, include_owner_only: bool = True, relay: bool = True) -> tuple:
         """Node rows for /nodes from the self-maintained pool (verdicts come
         from our own probes through the gateway, see node_pool):
         [{name,type,udp,status,alive,delay,checkedAt,fails,since}]. No
@@ -272,7 +272,7 @@ class ShareState:
                 try:
                     doc = const.yaml_load(self.paths['source'].read_text(encoding='utf-8')) or {}
                     hidden.update(render_public.subscriber_unreachable(
-                        doc.get('proxies') or [], relay=True))
+                        doc.get('proxies') or [], relay=relay))
                 except Exception:
                     pass
         info = {n['name']: n for n in export_list}
